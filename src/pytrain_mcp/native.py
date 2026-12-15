@@ -1,0 +1,435 @@
+"""Read-only native PyTrain backend; no MCP, GUI or PyTrainApi dependency."""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import math
+import os
+import re
+import threading
+from collections.abc import Callable, Mapping
+from typing import Any, TypeVar
+
+from .backend import BackendError, Scope
+
+T = TypeVar("T")
+
+_SCOPES: dict[Scope, str] = {
+    "engine": "ENGINE",
+    "train": "TRAIN",
+    "switch": "SWITCH",
+    "route": "ROUTE",
+    "accessory": "ACC",
+    "block": "BLOCK",
+}
+_MOTIVE_NUMBERS = (
+    "fuel_level",
+    "labor",
+    "max_speed",
+    "momentum",
+    "record_no",
+    "rpm",
+    "speed",
+    "speed_limit",
+    "target_speed",
+    "train_brake",
+    "water_level",
+    "year",
+)
+_MOTIVE_LABELS = ("direction", "smoke", "control", "sound_type", "engine_type", "engine_class")
+
+
+def _validate_id(scope: Scope, address: Any) -> bool:
+    return type(address) is int and 1 <= address <= (9999 if scope in ("engine", "train") else 99)
+
+
+def _parse_endpoint(value: str, *, base: bool = False) -> tuple[str, int | None]:
+    """Parse the CLI endpoint without permitting arbitrary PyTrain flags."""
+    if not isinstance(value, str):
+        raise ValueError("Expected a server hostname or IPv4 address.")
+    host, sep, port_text = value.partition(":")
+    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9.])?", host):
+        raise ValueError("Expected a server hostname or IPv4 address.")
+    if base:
+        try:
+            ipaddress.IPv4Address(host)
+        except ValueError:
+            raise ValueError("A direct Base connection requires an IPv4 address.") from None
+    if not sep:
+        return host, None
+    if not re.fullmatch(r"[0-9]{1,5}", port_text) or not 1 <= int(port_text) <= 65535:
+        raise ValueError("Invalid endpoint port.")
+    return host, int(port_text)
+
+
+async def _run_daemon(operation: Callable[[], T], timeout: float) -> T:
+    """Run a blocking native operation without trapping asyncio's executor shutdown.
+
+    PyTrain registration/version negotiation can block in socket I/O. Cancelling
+    this await does not interrupt the native call, so callers must fail closed
+    and let the process exit if the operation never returns.
+    """
+    loop = asyncio.get_running_loop()
+    future: asyncio.Future[T] = loop.create_future()
+
+    def resolve(value: T | None, error: BaseException | None) -> None:
+        if future.done():
+            return
+        if error is not None:
+            future.set_exception(error)
+        else:
+            future.set_result(value)  # type: ignore[arg-type]
+
+    def run() -> None:
+        try:
+            value, error = operation(), None
+        except BaseException as exc:
+            # Native argument parsing can raise SystemExit. Translate that in
+            # the calling backend rather than terminate the MCP application.
+            value = None
+            error = (
+                exc
+                if isinstance(exc, Exception)
+                else BackendError("Native PyTrain operation aborted.")
+            )
+        try:
+            loop.call_soon_threadsafe(resolve, value, error)
+        except RuntimeError:
+            # The supervising loop has already closed after cancellation.
+            pass
+
+    threading.Thread(target=run, daemon=True, name="PyTrainMcp native operation").start()
+    return await asyncio.wait_for(future, timeout)
+
+
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _number(value: Any, *, unknown_255: bool = False) -> int | None:
+    if type(value) is not int or value < 0 or (unknown_255 and value == 255):
+        return None
+    return value
+
+
+def _boolean(value: Any) -> bool | None:
+    return value if type(value) is bool else None
+
+
+class NativeBackend:
+    """One native PyTrain runtime; explicitly started and closed by its owner.
+
+    Use one instance in a dedicated process, since PyTrain uses process-wide
+    singletons. A failed/timed-out startup must not be retried in this process.
+    The runtime/scope dependencies can be injected for hardware-free tests.
+    """
+
+    def __init__(
+        self,
+        *,
+        server: str | None = None,
+        discover: bool = False,
+        base: str | None = None,
+        startup_timeout: float = 30.0,
+        shutdown_timeout: float = 5.0,
+        read_timeout: float = 5.0,
+        runtime_factory: Callable[..., Any] | None = None,
+        scope_map: Mapping[Scope, Any] | None = None,
+    ) -> None:
+        if sum((server is not None, discover, base is not None)) != 1:
+            raise ValueError("Select exactly one of server, discover or base.")
+        for value in (startup_timeout, shutdown_timeout, read_timeout):
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError("Timeouts must be finite and positive.")
+        if (runtime_factory is None) != (scope_map is None):
+            raise ValueError("A test runtime factory and scope map must be supplied together.")
+        args = ["-api", "-headless", "-no_wait", "-no_cache_sync"]
+        if server is not None:
+            host, port = _parse_endpoint(server)
+            args.extend(("-server", host))
+            if port is not None:
+                args.extend(("-server_port", str(port)))
+        elif base is not None:
+            host, port = _parse_endpoint(base, base=True)
+            args.extend(("-base", host if port is None else f"{host}:{port}"))
+        else:
+            args.append("-client")
+        self._args = args
+        self._startup_timeout = startup_timeout
+        self._shutdown_timeout = shutdown_timeout
+        self._read_timeout = read_timeout
+        self._runtime_factory = runtime_factory
+        self._scope_map = dict(scope_map) if scope_map is not None else None
+        self._runtime: Any = None
+        self._runtime_lock = threading.Lock()
+        self._read_lock = asyncio.Lock()
+        self._abort = threading.Event()
+        self._started = False
+        self._ready = False
+
+    def _boot(self) -> None:
+        # Disable any automatic client package update before importing PyTrain.
+        # This backend owns a dedicated process; don't restore it while the
+        # native client remains active.
+        os.environ["PYTRAIN_DISABLE_SELF_UPDATE"] = "1"
+        factory = self._runtime_factory
+        if factory is None:
+            try:
+                from pytrain.cli.pytrain import PyTrain
+                from pytrain.protocol.constants import CommandScope
+            except ImportError:
+                raise BackendError(
+                    "Native PyTrain dependencies unavailable; install PyTrain in this environment."
+                ) from None
+            if PyTrain.current(False) is not None:
+                raise BackendError("A PyTrain runtime already exists; use a dedicated process.")
+            self._scope_map = {
+                scope: getattr(CommandScope, name) for scope, name in _SCOPES.items()
+            }
+            factory = PyTrain
+        # Despite the upstream keyword name, this delegates process administration
+        # to our owner and suppresses deferred host update/restart/reboot actions.
+        # PyTrain still handles its normal API shutdown/exit notification.
+        runtime = factory(list(self._args), gui_owns_admin_lifecycle=True)
+        # The async startup deadline may have expired while the native
+        # constructor was blocked. Clean up any late runtime rather than
+        # publish it to readers. Never start another runtime in this process.
+        with self._runtime_lock:
+            abandoned = self._abort.is_set()
+            if not abandoned:
+                self._runtime = runtime
+        if abandoned:
+            if not runtime.admin_exit_requested:
+                runtime.shutdown()
+            return
+        if runtime.is_client != ("-base" not in self._args):
+            raise BackendError("PyTrain started in an unexpected operating mode.")
+        while not self._abort.is_set():
+            if runtime.admin_exit_requested:
+                raise BackendError("PyTrain requested an administrative exit during startup.")
+            if runtime.is_synchronized():
+                return
+            self._abort.wait(0.05)
+
+    async def start(self) -> None:
+        if self._started or self._abort.is_set():
+            raise BackendError("Native PyTrain cannot be restarted in the same backend.")
+        self._started = True
+        try:
+            await _run_daemon(self._boot, self._startup_timeout)
+            if self._abort.is_set():
+                raise BackendError("Native PyTrain startup was cancelled.")
+            self._ready = True
+        except asyncio.CancelledError:
+            self._abort.set()
+            raise
+        except Exception as exc:
+            self._abort.set()
+            # Close a runtime that completed construction before sync timed out.
+            try:
+                await self.aclose()
+            except BackendError:
+                pass
+            if isinstance(exc, TimeoutError):
+                raise BackendError(
+                    "Timed out starting or synchronizing PyTrain. Exit and check the connection."
+                ) from None
+            if isinstance(exc, BackendError):
+                raise
+            raise BackendError("Could not start native PyTrain.") from None
+
+    async def aclose(self) -> None:
+        self._ready = False
+        self._abort.set()
+        with self._runtime_lock:
+            runtime = self._runtime
+            self._runtime = None
+        # An upstream administrative exit has already claimed and initiated
+        # the normal API shutdown path; do not race that teardown.
+        if runtime is not None and not runtime.admin_exit_requested:
+            try:
+                await _run_daemon(runtime.shutdown, self._shutdown_timeout)
+            except Exception:
+                raise BackendError("PyTrain shutdown did not complete.") from None
+
+    def _guard(self, runtime: Any) -> None:
+        # A resync in progress is not an empty roster. Current upstream sync
+        # state does not, by itself, guarantee transport liveness/freshness.
+        if not self._ready or not runtime.is_synchronized() or runtime.admin_exit_requested:
+            raise BackendError("PyTrain state is unavailable or not synchronized.")
+
+    async def _read(self, operation: Callable[[Any], T]) -> T:
+        async with self._read_lock:
+            with self._runtime_lock:
+                runtime = self._runtime
+            if not self._ready or runtime is None:
+                raise BackendError("Native PyTrain is not synchronized.")
+
+            def read() -> T:
+                self._guard(runtime)
+                value = operation(runtime)
+                self._guard(runtime)
+                return value
+
+            try:
+                return await _run_daemon(read, self._read_timeout)
+            except asyncio.CancelledError:
+                # Cancelling the await cannot stop a worker holding a native
+                # lock. Fail closed rather than allow repeated orphan reads.
+                self._ready = False
+                raise
+            except TimeoutError:
+                # Don't leave unlimited orphan reads queuing against a blocked
+                # native lock. Require process restart after a blocked read.
+                self._ready = False
+                raise BackendError("Native PyTrain state read timed out.") from None
+            except BackendError:
+                raise
+            except Exception:
+                raise BackendError("Could not read native PyTrain state.") from None
+
+    def _scope(self, scope: Scope) -> Any:
+        if self._scope_map is None or scope not in self._scope_map:
+            raise BackendError("Unsupported component scope.")
+        return self._scope_map[scope]
+
+    async def list_components(self, scope: Scope) -> list[dict[str, Any]]:
+        def collect(runtime: Any) -> list[dict[str, Any]]:
+            native_scope = self._scope(scope)
+            # Upstream get_all walks a live mutable dictionary. Retry a
+            # concurrent roster edit a small, bounded number of times.
+            for attempt in range(3):
+                try:
+                    states = runtime.store.get_all(native_scope)
+                    break
+                except RuntimeError:
+                    if attempt == 2:
+                        raise
+            by_id: dict[int, dict[str, Any]] = {}
+            for state in states:
+                snapshot = self._snapshot(scope, state)
+                if snapshot is not None:
+                    address = snapshot["tmcc_id"]
+                    # A concurrent deletion/replacement can invalidate an
+                    # object after get_all returned its live reference.
+                    if runtime.store.query(native_scope, address) is state:
+                        by_id[address] = snapshot
+            return [by_id[key] for key in sorted(by_id)]
+
+        return await self._read(collect)
+
+    async def get_component(self, scope: Scope, tmcc_id: int) -> dict[str, Any]:
+        if not _validate_id(scope, tmcc_id):
+            raise BackendError("Invalid component ID.")
+
+        def get(runtime: Any) -> dict[str, Any]:
+            native_scope = self._scope(scope)
+            state = runtime.store.query(native_scope, tmcc_id)
+            snapshot = self._snapshot(scope, state)
+            # Store aliases (road numbers) must not masquerade as exact IDs.
+            if (
+                snapshot is None
+                or snapshot["tmcc_id"] != tmcc_id
+                or runtime.store.query(native_scope, tmcc_id) is not state
+            ):
+                raise BackendError(f"No {scope} with that TMCC ID was found.")
+            return snapshot
+
+        return await self._read(get)
+
+    def _snapshot(self, scope: Scope, state: Any) -> dict[str, Any] | None:
+        if state is None:
+            return None
+        # The per-component condition is reentrant; as_dict() may call
+        # other read properties using it. No global store lock is held.
+        with state.synchronizer:
+            address = state.address
+            if (
+                state.is_deleted
+                or state.scope != self._scope(scope)
+                or not _validate_id(scope, address)
+            ):
+                return None
+            known = _boolean(state.is_known)
+            # Native BlockState.as_dict() requires known direction; a linked
+            # but uninitialized block is a valid identifier with unknown state.
+            raw: dict[str, Any] = {} if scope == "block" and not known else state.as_dict()
+            result: dict[str, Any] = {
+                "tmcc_id": address,
+                "scope": scope,
+                "road_name": _text(state.road_name),
+                "road_number": _text(state.road_number),
+                "is_known": known,
+            }
+            if scope in ("engine", "train"):
+                for key in _MOTIVE_NUMBERS:
+                    result[key] = _number(raw.get(key), unknown_255=True) if known else None
+                for key in _MOTIVE_LABELS:
+                    result[key] = _text(raw.get(key)) if known else None
+                record_no = _number(state.record_no)
+                result["record_no"] = (
+                    record_no if record_no is not None and record_no < 65535 else None
+                )
+                if not state.is_rpm:
+                    result["rpm"] = None
+                if scope == "train":
+                    result["flags"] = _number(raw.get("flags")) if known else None
+                    members = raw.get("components")
+                    result["components"] = (
+                        {
+                            str(key): value
+                            for key, value in members.items()
+                            if _validate_id("engine", key) and isinstance(value, str)
+                        }
+                        if known and isinstance(members, dict)
+                        else None
+                    )
+            elif scope == "switch":
+                result["state"] = _text(raw.get("state")) if known else None
+            elif scope == "route":
+                result["active"] = (
+                    _boolean(raw.get("active")) if known and not state.is_unknown else None
+                )
+                switches = raw.get("switches")
+                routes = raw.get("routes")
+                result["switches"] = (
+                    [
+                        {"switch": item["switch"], "position": item["position"]}
+                        for item in switches
+                        if isinstance(item, dict)
+                        and _validate_id("switch", item.get("switch"))
+                        and item.get("position") in ("thru", "out")
+                    ]
+                    if known and isinstance(switches, list)
+                    else None
+                )
+                result["routes"] = (
+                    [
+                        {"route": item["route"]}
+                        for item in routes
+                        if isinstance(item, dict) and _validate_id("route", item.get("route"))
+                    ]
+                    if known and isinstance(routes, list)
+                    else None
+                )
+            elif scope == "accessory":
+                for key in ("type", "lcs", "aux", "aux1", "aux2"):
+                    result[key] = _text(raw.get(key))
+                result["state"] = _text(raw.get("state")) if state.aux_state is not None else None
+            elif scope == "block":
+                result["block_id"] = address
+                result["name"] = _text(raw.get("name")) or result["road_name"]
+                result["direction"] = _text(raw.get("direction"))
+                result["is_occupied"] = _boolean(raw.get("is_occupied")) if known else None
+                for key in ("sensor_track", "switch", "previous_block_id", "next_block_id"):
+                    result[key] = _number(raw.get(key))
+                occupied_by = raw.get("occupied_by")
+                result["occupied_by"] = (
+                    {"scope": occupied_by["scope"], "tmcc_id": occupied_by["tmcc_id"]}
+                    if isinstance(occupied_by, dict)
+                    and occupied_by.get("scope") in ("engine", "train")
+                    and _validate_id(occupied_by["scope"], occupied_by.get("tmcc_id"))
+                    else None
+                )
+            return result
