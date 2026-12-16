@@ -1,7 +1,7 @@
 # Architecture
 
-PyTrainMcp is a local stdio MCP server over an independent native PyTrain client
-or explicit direct-Base runtime. It does not use PyTrainApi, a shell-command
+PyTrainMcp is a local MCP server over an independent native PyTrain client,
+explicit direct-Base runtime, or the runtime of an embedding application. It does not use PyTrainApi, a shell-command
 bridge, or a second encoding grammar. PyTrain owns protocol encoding, transport,
 ramp scheduling, sequence timing, state synchronization and native shutdown.
 
@@ -52,6 +52,41 @@ separate from physical lifecycle/throttle commands.
 Timing fields map to upstream request.send. Native command intervals and fixed
 sequence schedules remain authoritative. Fixed tone/crossing/ramp sequences do
 not accept arbitrary timing overrides. MCP does not introduce another scheduler.
+
+## Embedding in a host application
+
+`NativeBackend.attach(runtime, write=False, startup_timeout=30, read_timeout=5)`
+is a non-owning backend for an already constructed PyTrain client or server.
+The caller may use it as an async context manager or call `start()` and
+`aclose()` explicitly. `create_attached_server(runtime, ...)` registers the
+same MCP tools and manages attachment through the SDK lifespan. Use an
+in-memory `mcp.Client` for same-process callers. No stdio diversion,
+environment changes, client registration, startup arguments or native
+shutdown are performed by the attachment.
+
+The backend checks that the object is the current PyTrain singleton, the
+runtime's command buffer is the existing native buffer, and the runtime
+has a state store and is not shutting down. PyTrain 2.17.12 has no public
+normal-shutdown-in-progress property, so the backend also checks the existing
+`_shutdown_started` lifecycle flag. Sync is required before reporting state
+or sending commands; resync temporarily blocks operations. Commands use the
+same native request builder and dispatch path as the standalone server.
+
+The host must keep its PyTrain instance alive until all MCP operations have
+finished and the attachment has closed. Native calls run on a background
+daemon thread; a timeout or cancellation cannot interrupt work already inside
+PyTrain. A timed-out/cancelled operation invalidates that attachment; commands
+already submitted may still execute under PyTrain's normal timing and ramp
+rules. Do not automatically retry uncertain writes or tear down/recreate the
+host runtime while a native call is in progress. Closing the MCP attachment
+does not cancel native ramps, delayed commands, or other host operations.
+An attachment is single-use and its async operations belong to one event
+loop; create a new backend for a new session. For GUI hosts, keep the MCP
+client on a worker event loop rather than blocking the GUI event loop.
+
+External MCP hosts in another process still use the dedicated stdio server's
+`--server`/discovery modes; they cannot directly attach to an in-process
+Python object. The manual GUI controls need not route through MCP.
 
 ## Identity and simulation
 

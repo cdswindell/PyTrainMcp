@@ -1,10 +1,14 @@
 # Connect PyTrainMcp to an AI assistant
 
-PyTrainMcp 0.1 is a **local stdio MCP server**. It exposes roster and state
+PyTrainMcp 0.1 supports a **local stdio MCP server** and same-process embedding.
+The following host configurations use stdio. It exposes roster and state
 queries by default. Add `--write` to enable the controls documented in
 [the README](../README.md#enable-layout-controls). An MCP host launches the server as a
 subprocess and communicates through standard input/output. No HTTP listener,
 API key, language model or speech recognition is built into PyTrainMcp.
+Applications that already own a PyTrain runtime can instead use the
+[embedded MCP API](../README.md#attach-to-an-existing-pytrain-runtime-python-api)
+with an in-memory MCP client.
 
 Start with simulated demo data. Then, on a computer that can already reach the
 layout, try connecting as a client to the existing PyTrain server. Do not

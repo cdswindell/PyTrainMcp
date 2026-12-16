@@ -117,12 +117,26 @@ def _boolean(value: Any) -> bool | None:
     return value if type(value) is bool else None
 
 
-class NativeBackend:
-    """One native PyTrain runtime; explicitly started and closed by its owner.
+def _native_dependencies():
+    """Load the native singleton accessors without constructing a runtime."""
+    try:
+        from pytrain.cli.pytrain import PyTrain
+        from pytrain.comm.comm_buffer import CommBuffer
+        from pytrain.protocol.constants import CommandScope
+    except ImportError:
+        raise BackendError(
+            "Native PyTrain dependencies unavailable; install PyTrain in this environment."
+        ) from None
+    scopes = {scope: getattr(CommandScope, name) for scope, name in _SCOPES.items()}
+    return PyTrain, scopes, CommBuffer
 
-    Use one instance in a dedicated process, since PyTrain uses process-wide
-    singletons. A failed/timed-out startup must not be retried in this process.
-    The runtime/scope dependencies can be injected for hardware-free tests.
+
+class NativeBackend:
+    """Own a dedicated PyTrain runtime or borrow the host application's runtime.
+
+    Use attach() for an existing, same-process client or server. Attachment
+    never creates a native runtime, changes its configuration or shuts it down.
+    A backend is single-use and belongs to one asyncio event loop.
     """
 
     def __init__(
@@ -136,10 +150,13 @@ class NativeBackend:
         shutdown_timeout: float = 5.0,
         read_timeout: float = 5.0,
         runtime_factory: Callable[..., Any] | None = None,
+        runtime: Any = None,
         scope_map: Mapping[Scope, Any] | None = None,
     ) -> None:
-        if sum((server is not None, discover, base is not None)) != 1:
-            raise ValueError("Select exactly one of server, discover or base.")
+        if sum((server is not None, discover, base is not None, runtime is not None)) != 1:
+            raise ValueError("Select exactly one of server, discover, base or existing runtime.")
+        if runtime is not None and (runtime_factory is not None or scope_map is not None):
+            raise ValueError("An existing runtime cannot be combined with a factory or scope map.")
         for value in (startup_timeout, shutdown_timeout, read_timeout):
             if not math.isfinite(value) or value <= 0:
                 raise ValueError("Timeouts must be finite and positive.")
@@ -154,8 +171,9 @@ class NativeBackend:
         elif base is not None:
             host, port = _parse_endpoint(base, base=True)
             args.extend(("-base", host if port is None else f"{host}:{port}"))
-        else:
+        elif discover:
             args.append("-client")
+        self._owns_runtime = runtime is None
         self._write_enabled = write
         self._args = args
         self._startup_timeout = startup_timeout
@@ -163,33 +181,92 @@ class NativeBackend:
         self._read_timeout = read_timeout
         self._runtime_factory = runtime_factory
         self._scope_map = dict(scope_map) if scope_map is not None else None
-        self._runtime: Any = None
+        self._runtime: Any = runtime
+        self._attached_current: Callable[..., Any] | None = None
+        self._attached_buffer: Callable[[], Any] | None = None
         self._runtime_lock = threading.Lock()
         self._read_lock = asyncio.Lock()
         self._abort = threading.Event()
         self._started = False
         self._ready = False
 
+    @classmethod
+    def attach(
+        cls,
+        runtime: Any,
+        *,
+        write: bool = False,
+        startup_timeout: float = 30.0,
+        read_timeout: float = 5.0,
+    ) -> NativeBackend:
+        """Borrow the explicitly supplied, already constructed PyTrain runtime.
+
+        Call start()/aclose() (or use an async with block). The host remains
+        responsible for startup, configuration and shutdown of PyTrain itself.
+        """
+        if runtime is None:
+            raise ValueError("An existing PyTrain runtime is required.")
+        return cls(
+            runtime=runtime,
+            write=write,
+            startup_timeout=startup_timeout,
+            read_timeout=read_timeout,
+        )
+
+    async def __aenter__(self) -> NativeBackend:
+        await self.start()
+        return self
+
+    async def __aexit__(self, exc_type, exc, traceback) -> None:
+        await self.aclose()
+
+    def _check_attachment(self, runtime: Any) -> None:
+        # PyTrain.current() can still point at a runtime after normal shutdown.
+        # Upstream 2.17.12 has no public shutdown-in-progress property; use
+        # its lifecycle flag as well as the public singleton/buffer accessors.
+        try:
+            valid = (
+                self._attached_current is not None
+                and self._attached_current(False) is runtime
+                and not getattr(runtime, "_shutdown_started", True)
+                and not runtime.admin_exit_requested
+                and runtime.store is not None
+                and self._attached_buffer is not None
+                and self._attached_buffer() is runtime.tmcc_buffer
+                and runtime.tmcc_buffer is not None
+            )
+        except Exception:
+            valid = False
+        if not valid:
+            raise BackendError("Attached PyTrain runtime is unavailable or shutting down.")
+
     def _boot(self) -> None:
+        if self._owns_runtime:
+            self._boot_owned()
+        else:
+            with self._runtime_lock:
+                runtime = self._runtime
+            if runtime is None or self._abort.is_set():
+                return
+            factory, self._scope_map, buffer = _native_dependencies()
+            self._attached_current = factory.current
+            self._attached_buffer = buffer.get
+            self._check_attachment(runtime)
+            self._wait_for_sync(runtime)
+
+    def _boot_owned(self) -> None:
         # Disable any automatic client package update before importing PyTrain.
         # This backend owns a dedicated process; don't restore it while the
         # native client remains active.
         os.environ["PYTRAIN_DISABLE_SELF_UPDATE"] = "1"
         factory = self._runtime_factory
         if factory is None:
-            try:
-                from pytrain.cli.pytrain import PyTrain
-                from pytrain.protocol.constants import CommandScope
-            except ImportError:
+            factory, self._scope_map, _ = _native_dependencies()
+            if factory.current(False) is not None:
                 raise BackendError(
-                    "Native PyTrain dependencies unavailable; install PyTrain in this environment."
-                ) from None
-            if PyTrain.current(False) is not None:
-                raise BackendError("A PyTrain runtime already exists; use a dedicated process.")
-            self._scope_map = {
-                scope: getattr(CommandScope, name) for scope, name in _SCOPES.items()
-            }
-            factory = PyTrain
+                    "A PyTrain runtime already exists; use NativeBackend.attach() "
+                    "or a dedicated process."
+                )
         # Despite the upstream keyword name, this delegates process administration
         # to our owner and suppresses deferred host update/restart/reboot actions.
         # PyTrain still handles its normal API shutdown/exit notification.
@@ -207,7 +284,12 @@ class NativeBackend:
             return
         if runtime.is_client != ("-base" not in self._args):
             raise BackendError("PyTrain started in an unexpected operating mode.")
+        self._wait_for_sync(runtime)
+
+    def _wait_for_sync(self, runtime: Any) -> None:
         while not self._abort.is_set():
+            if not self._owns_runtime:
+                self._check_attachment(runtime)
             if runtime.admin_exit_requested:
                 raise BackendError("PyTrain requested an administrative exit during startup.")
             if runtime.is_synchronized():
@@ -225,6 +307,8 @@ class NativeBackend:
             self._ready = True
         except asyncio.CancelledError:
             self._abort.set()
+            if not self._owns_runtime:
+                await self.aclose()
             raise
         except Exception as exc:
             self._abort.set()
@@ -234,9 +318,12 @@ class NativeBackend:
             except BackendError:
                 pass
             if isinstance(exc, TimeoutError):
-                raise BackendError(
+                message = (
                     "Timed out starting or synchronizing PyTrain. Exit and check the connection."
-                ) from None
+                    if self._owns_runtime
+                    else "Timed out waiting for the attached PyTrain runtime to synchronize."
+                )
+                raise BackendError(message) from None
             if isinstance(exc, BackendError):
                 raise
             raise BackendError("Could not start native PyTrain.") from None
@@ -249,7 +336,7 @@ class NativeBackend:
             self._runtime = None
         # An upstream administrative exit has already claimed and initiated
         # the normal API shutdown path; do not race that teardown.
-        if runtime is not None and not runtime.admin_exit_requested:
+        if self._owns_runtime and runtime is not None and not runtime.admin_exit_requested:
             try:
                 await _run_daemon(runtime.shutdown, self._shutdown_timeout)
             except Exception:
@@ -258,8 +345,14 @@ class NativeBackend:
     def _guard(self, runtime: Any) -> None:
         # A resync in progress is not an empty roster. Current upstream sync
         # state does not, by itself, guarantee transport liveness/freshness.
+        if not self._owns_runtime:
+            self._check_attachment(runtime)
         if not self._ready or not runtime.is_synchronized() or runtime.admin_exit_requested:
             raise BackendError("PyTrain state is unavailable or not synchronized.")
+        if not self._owns_runtime:
+            self._check_attachment(runtime)
+            if not self._ready:
+                raise BackendError("Attached PyTrain backend has been closed.")
 
     async def _read(self, operation: Callable[[Any], T]) -> T:
         async with self._read_lock:
@@ -283,7 +376,7 @@ class NativeBackend:
                 raise
             except TimeoutError:
                 # Don't leave unlimited orphan reads queuing against a blocked
-                # native lock. Require process restart after a blocked read.
+                # native lock. Invalidate this backend after a blocked read.
                 self._ready = False
                 raise BackendError("Native PyTrain state read timed out.") from None
             except BackendError:

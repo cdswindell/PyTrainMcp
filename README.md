@@ -5,7 +5,8 @@ server for [PyTrain](https://github.com/cdswindell/PyLegacy), the Lionel
 Legacy/TMCC model railroad control system.
 
 PyTrainMcp connects **directly to PyTrain**. It can run as a PyTrain client
-connected to an existing server, or explicitly start PyTrain in direct Base mode.
+connected to an existing server, explicitly start PyTrain in direct Base mode,
+or attach in-process to a runtime already owned by a host application.
 It does not require PyTrainApi, Alexa, or PyCab. The MCP tools sit above a
 separate native backend, intended to be reusable by future applications.
 
@@ -85,13 +86,60 @@ client or initialize a Base connection; read-only describes the exposed MCP
 tools, not complete absence of network traffic.
 
 Use `--startup-timeout 60` if initial synchronization takes longer than the
-default 30 seconds. Use one MCP subprocess per native PyTrain instance; do not
+default 30 seconds. A standalone MCP subprocess owns one native runtime; do not
 try to reconnect repeatedly in the same process.
 
-On a Steam Deck, do not install both `pytrain-ogr` and `pytrain-ogr-deck` into
-the same environment: they provide the same Python package. The Deck-specific
-distribution and its Flatpak integration will be validated separately before
-voice integration. **No changes to PyCab are needed or made by this project.**
+On a Steam Deck or in another host with PyTrain already installed, install
+`pytrain-mcp` without the `native` extra. Do not install multiple PyTrain
+distributions (e.g. `pytrain-ogr`, `pytrain-ogr-nogpio`, `pytrain-ogr-deck`)
+into a single environment; they provide the same Python package.
+
+### Attach to an existing PyTrain runtime (Python API)
+
+If your application already owns an active PyTrain client or server, use its
+existing object instead of starting a second native runtime or MCP subprocess.
+For example, an application such as PyCab can pass its PyTrain instance to
+`create_attached_server`:
+
+```python
+from mcp import Client
+from pytrain_mcp.server import create_attached_server
+
+
+async def read_layout(runtime):
+    # runtime is the PyTrain instance already initialized by the host.
+    async with Client(create_attached_server(runtime)) as client:
+        result = await client.call_tool("list_engines", {})
+        if not result.is_error:
+            print(result.structured_content)
+```
+
+For direct Python use without MCP transport, the same backend is available:
+
+```python
+from pytrain_mcp.native import NativeBackend
+
+
+async def read_engine(runtime, tmcc_id):
+    async with NativeBackend.attach(runtime) as backend:
+        return await backend.get_component("engine", tmcc_id)
+```
+
+Both APIs default to read-only tools; pass `write=True` explicitly to enable
+layout control. The attachment waits for initial roster synchronization
+(default: 30 seconds, configurable using `startup_timeout`). The backend does
+not construct PyTrain, change environment settings, register another client
+or shut down the host runtime when the MCP session ends. Both operating modes
+share the host's existing state store and native command buffer.
+
+The host must initialize PyTrain before attaching, own its lifecycle, keep the
+MCP session and operations on one asyncio loop, and close the attachment before
+shutting down/replacing its runtime. Do not use the standalone stdio launcher
+for embedding. This is an in-process API, not a way to share Python objects
+with a different process or remote machine; those clients still use `--server`.
+Create a new attachment/server for a new session; the old backend is single-use.
+See [Architecture](doc/architecture.md#embedding-in-a-host-application) for
+lifecycle and timing details. **No changes to PyCab have been made.**
 
 ## Tools
 

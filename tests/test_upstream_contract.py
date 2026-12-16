@@ -237,3 +237,36 @@ def test_native_reads_project_actual_pytrain_state_classes(upstream, monkeypatch
     store.get_state.assert_not_called()
     store.component.assert_not_called()
     runtime.shutdown.assert_called_once()
+
+
+def test_attached_backend_uses_actual_runtime_and_buffer_accessors(upstream, monkeypatch):
+    from threading import Lock
+
+    from pytrain.comm.comm_buffer import CommBuffer
+
+    # Allocate, but do not initialize, a native runtime. Its public accessors
+    # and real synchronization implementation operate over isolated test state.
+    runtime = object.__new__(upstream.API)
+    runtime._state_store = Mock(spec=upstream.Store)
+    runtime._state_store.get_state.return_value.is_synchronized.return_value = True
+    runtime._state_store.get_all.return_value = []
+    runtime._admin_state_lock = Lock()
+    runtime._exit_requested = False
+    runtime._shutdown_started = False
+    runtime._tmcc_buffer = object()
+    shutdown = Mock(side_effect=AssertionError("borrower attempted to shut down host"))
+    with monkeypatch.context() as patch:
+        patch.setattr(upstream.API, "_current", runtime)
+        patch.setattr(upstream.API, "shutdown", shutdown)
+        patch.setattr(CommBuffer, "_instance", runtime.tmcc_buffer)
+
+        async def check():
+            async with NativeBackend.attach(runtime) as backend:
+                assert await backend.list_components("engine") == []
+                runtime._state_store.get_all.assert_called_once_with(upstream.scopes["engine"])
+                runtime._shutdown_started = True
+                with pytest.raises(BackendError, match="shutting down"):
+                    await backend.list_components("engine")
+            shutdown.assert_not_called()
+
+        asyncio.run(check())
