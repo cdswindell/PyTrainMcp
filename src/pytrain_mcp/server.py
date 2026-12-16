@@ -1,7 +1,7 @@
 """MCP query and opt-in control tools over a PyTrain backend."""
 
 from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
@@ -107,6 +107,32 @@ def _matches_engine(component: dict[str, Any], query: str) -> bool:
         for field in ("road_name", "road_number")
         if isinstance(value := component.get(field), str)
     )
+
+
+def create_attached_server(
+    runtime: Any,
+    *,
+    write: bool = False,
+    startup_timeout: float = 30.0,
+    read_timeout: float = 5.0,
+) -> MCPServer:
+    """Build an embedded MCP server borrowing the host's existing PyTrain.
+
+    Use an in-memory MCP Client (or a host-managed transport), not the CLI's
+    stdio lifecycle. Each server instance has a single-use backend.
+    """
+    from .native import NativeBackend
+
+    backend = NativeBackend.attach(
+        runtime, write=write, startup_timeout=startup_timeout, read_timeout=read_timeout
+    )
+
+    @asynccontextmanager
+    async def lifespan(_server):
+        async with backend:
+            yield None
+
+    return create_server(backend, lifespan=lifespan, write=write)
 
 
 def create_server(
