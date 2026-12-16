@@ -15,3 +15,5 @@ dist/
 .env.*
 !.env.example
 .DS_Store
+pytrain.history
+pytrain.log*
