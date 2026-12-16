@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import sys
+from pathlib import Path
 
 from mcp import Client, StdioServerParameters
 
@@ -49,12 +50,15 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return finalize_connection_options(parser, parser.parse_args(argv), default_client=True)
 
 
-def _target(args):
+def _target(args, *, source_launcher: Path | None = None):
     if args.demo:
         return create_server(DemoBackend(), demo=True, write=args.write)
     # This is an external standalone console, not an embedded GUI. Reuse the
     # tested stdio launcher for native startup, sync and shielded shutdown.
-    cmd = ["-m", "pytrain_mcp", "--startup-timeout", str(args.startup_timeout)]
+    # The checkout launcher explicitly supplies its sibling MCP script.
+    # Do not rely on an installed (possibly stale) pytrain_mcp or the cwd.
+    cmd = [str(source_launcher.resolve())] if source_launcher else ["-m", "pytrain_mcp"]
+    cmd.extend(["--startup-timeout", str(args.startup_timeout)])
     if args.server is not None:
         cmd.extend(["--server", args.server])
     elif args.base is not None:
@@ -68,7 +72,15 @@ def _target(args):
             cmd.append(f"--{option}")
     if args.write:
         cmd.append("--write")
-    return StdioServerParameters(command=sys.executable, args=cmd)
+    # The SDK does not inherit PYTHONPATH by default. Preserve an explicitly
+    # configured source dependency path (e.g. a PyTrain checkout), but do not
+    # pass the AI key or the rest of the parent environment to the MCP process.
+    env = (
+        {"PYTHONPATH": os.environ["PYTHONPATH"]}
+        if source_launcher and os.environ.get("PYTHONPATH")
+        else None
+    )
+    return StdioServerParameters(command=sys.executable, args=cmd, env=env)
 
 
 async def _approve_live(invocation: ToolInvocation) -> bool:
@@ -170,7 +182,7 @@ async def _console(args, interpreter):
             await process(text)
 
 
-async def _run(args):
+async def _run(args, *, source_launcher: Path | None = None):
     provider = OpenAIProvider(model=args.model, timeout=args.ai_timeout)
     try:
         print(
@@ -179,7 +191,8 @@ async def _run(args):
             file=sys.stderr,
         )
         async with Client(
-            _target(args), read_timeout_seconds=max(args.startup_timeout + 10, 35)
+            _target(args, source_launcher=source_launcher),
+            read_timeout_seconds=max(args.startup_timeout + 10, 35),
         ) as client:
             interpreter = CommandInterpreter(
                 client,
@@ -194,10 +207,10 @@ async def _run(args):
         await provider.aclose()
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, source_launcher: Path | None = None) -> int:
     args = _parse_args(argv)
     try:
-        return asyncio.run(_run(args))
+        return asyncio.run(_run(args, source_launcher=source_launcher))
     except KeyboardInterrupt:
         print("Cancelled. Check layout state if a live command was in progress.", file=sys.stderr)
         return 130

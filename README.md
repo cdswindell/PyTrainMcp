@@ -34,16 +34,25 @@ On macOS or Linux:
 ```bash
 git clone https://github.com/cdswindell/PyTrainMcp.git
 cd PyTrainMcp
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[dev]'
-pytrain-mcp --help
+python -m pip install -r requirements.txt  # In your activated Python environment.
+python cli/pytrain-mcp.py --help
 ```
+
+Run directly from a GitHub checkout using `cli/pytrain-chat.py` or
+`cli/pytrain-mcp.py` (with `python`, or directly on macOS/Linux). Both
+load the checkout's `src` directory; no installation of PyTrainMcp,
+editable or otherwise, is needed. Use your existing virtual environment,
+preferably outside the checkout. `requirements.txt` installs only the
+dependencies, including OpenAI for the chat console.
+
+If you have installed a built PyTrainMcp package into your environment, use
+the equivalent `pytrain-chat` and `pytrain-mcp` console commands instead.
+The same options and behavior apply to both launch forms.
 
 A demo server can be launched by an MCP host using:
 
 ```bash
-pytrain-mcp --demo
+python cli/pytrain-mcp.py --demo
 ```
 
 This is an MCP stdio subprocess, not an interactive terminal application. It
@@ -52,17 +61,18 @@ It has no network connection to PyTrain, and all roster data is simulated.
 
 ### Connect to a real layout
 
-Install the optional native dependency (standard PyTrain distribution):
+If PyTrain is not already available in your Python environment, install the
+optional native dependency (standard PyTrain distribution):
 
 ```bash
-python -m pip install -e '.[native,dev]'
+python -m pip install 'pytrain-ogr>=2.17.12,<3'
 ```
 
 Select exactly one connection mode. For an existing running PyTrain server, use
 its address, adding a custom TCP port only if needed:
 
 ```bash
-pytrain-mcp --server 192.168.1.100
+python cli/pytrain-mcp.py --server 192.168.1.100
 ```
 
 The address above is an example; replace it with your server's address.
@@ -70,15 +80,15 @@ The address above is an example; replace it with your server's address.
 Alternatively, explicitly request PyTrain server discovery on a trusted LAN:
 
 ```bash
-pytrain-mcp --discover
+python cli/pytrain-mcp.py --discover
 ```
 
 Or start PyTrain directly against a Base 3:
 
 ```bash
-pytrain-mcp -base 192.168.1.101
-pytrain-mcp -base                 # Discover the Base 3 automatically.
-pytrain-mcp -base -ser2          # Also connect to an LCS SER2 module.
+python cli/pytrain-mcp.py -base 192.168.1.101
+python cli/pytrain-mcp.py -base                 # Discover the Base 3 automatically.
+python cli/pytrain-mcp.py -base -ser2          # Also connect to an LCS SER2 module.
 ```
 
 The standalone MCP launcher accepts the PyTrain-style aliases `-client`,
@@ -96,8 +106,9 @@ Use `--startup-timeout 60` if initial synchronization takes longer than the
 default 30 seconds. A standalone MCP subprocess owns one native runtime; do not
 try to reconnect repeatedly in the same process.
 
-On a Steam Deck or in another host with PyTrain already installed, install
-`pytrain-mcp` without the `native` extra. Do not install multiple PyTrain
+On a Steam Deck or in another host with PyTrain already installed, use the
+checkout requirements or install the built `pytrain-mcp` package without the
+`native` extra. Do not install multiple PyTrain
 distributions (e.g. `pytrain-ogr`, `pytrain-ogr-nogpio`, `pytrain-ogr-deck`)
 into a single environment; they provide the same Python package.
 
@@ -155,10 +166,10 @@ into the existing MCP operations via the OpenAI Responses API. Start with the
 fictional demo layout (the AI API itself needs an internet connection):
 
 ```bash
-python -m pip install -e '.[openai,dev]'
+python -m pip install -r requirements.txt
 # Set OPENAI_API_KEY from your own OpenAI API project, using your secure
 # environment or shell secret manager; do not commit the key.
-pytrain-chat --demo --write --trace
+python cli/pytrain-chat.py --demo --write --trace
 ```
 
 Set `OPENAI_API_KEY` before launch. The default model is `gpt-5-mini`;
@@ -176,16 +187,16 @@ The console supports `/engine ID`, `/train ID`, `/clear`, `/help`, `/quit`,
 `--engine ID`/ `--train ID`, and an optional one-shot command:
 
 ```bash
-pytrain-chat --demo --trace --command "Which engines are moving?"
+python cli/pytrain-chat.py --demo --trace --command "Which engines are moving?"
 ```
 
 Use your running PyTrain server once the demo is working:
 ```bash
-python -m pip install -e '.[native,openai,dev]'
-pytrain-chat                             # Discover a PyTrain server.
-pytrain-chat -client                     # Same as no connection arguments.
-pytrain-chat -server 192.168.1.100 --trace
-pytrain-chat -server 192.168.1.100 --write --engine 60 --trace
+# Install PyTrain separately only if it is not already available.
+python cli/pytrain-chat.py                             # Discover a PyTrain server.
+python cli/pytrain-chat.py -client                     # Same as no connection arguments.
+python cli/pytrain-chat.py -server 192.168.1.100 --trace
+python cli/pytrain-chat.py -server 192.168.1.100 --write --engine 60 --trace
 ```
 
 Replace the example address with your PyTrain server. For standalone server
@@ -321,8 +332,8 @@ services are subject to its existing security model; use a trusted LAN.
 ## Development
 
 ```bash
-python -m pip install -e '.[dev]'
-python -m pytest
+python -m pip install -r requirements-dev.txt
+PYTHONPATH=src python -m pytest
 ruff check .
 ruff format --check .
 tox -p
@@ -331,7 +342,12 @@ python -m build
 
 The default test suite uses simulated or fake PyTrain runtimes, never sends
 commands to physical equipment, and exercises the real MCP protocol. GitHub
-Actions tests Python 3.11, 3.12, 3.13, and 3.14.
+Actions tests packaged installs on Python 3.11, 3.12, 3.13, and 3.14,
+and a dependency-only source checkout on Python 3.12. Native tests need
+PyTrain; tests using the optional OpenAI SDK need that SDK. The default tox
+matrix tests the installed package without optional native dependencies.
+For a full native test run in your existing environment, install PyTrain if
+needed and run `PYTHONPATH=src PYTRAIN_MCP_REQUIRE_NATIVE_TESTS=1 PYTRAIN_MCP_REQUIRE_OPENAI_TESTS=1 python -m pytest`.
 
 * [Architecture](doc/architecture.md)
 * [Roadmap](doc/roadmap.md)

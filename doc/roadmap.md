@@ -8,15 +8,15 @@ not assert every locomotive or device has been physically tested.
 | Package | Status |
 |---|---|
 | A — catalog/target identity/shared dispatch | Implemented foundation, versioned catalog, help, exact-ID/BT evidence and conservative 4D resolution |
-| B — driving/lifecycle | Implemented speed/ramp/immediate, direction, stop, momentum, train brake, startup/shutdown; remaining boost/brake/relative/labor/stall/reset work planned; sound RPM setting is available in E |
+| B — driving/lifecycle | Implemented speed/ramp/immediate, direction, stop, momentum, train brake, startup/shutdown, reset, native/emergency stop, engine-address stop/shutdown broadcasts; remaining boost/brake/relative/labor/stall work planned; sound RPM setting is available in E |
 | C — bells/horns | Implemented supported variants, canonical tone/crossing sequences, timing |
 | D — couplers/AUX/numeric | Implemented all native-supported CLI choices; AUX3 on/off/option2 explicitly unsupported because upstream enums provide no commands |
-| E — sound/volume/dialogue | Implemented EngineCli sound/volume, dialogs.py, sounds.py, information/status queries, Legacy ramp-with-dialogue |
+| E — sound/volume/dialogue | Implemented EngineCli sound/volume, dialogs.py, sounds.py, information/status queries, Legacy ramp-with-dialogue, sound sequence control and refuelling sound |
 | F — lighting | Implemented all lighting.py actions and aliases |
 | G — smoke/effects | Implemented all effects.py and EngineCli smoke actions, scenes and dynamic toggles |
 | H/I — complete switch/route/accessory coverage | Existing switch positioning/route firing/accessory AUX subset; programming, editing and complete coverage planned |
 | J — LCS/PDI | Planned typed module controls, queries/configuration and device-specific commands |
-| K — programming, records and train configuration | Planned address/record programming, train composition and persistent configuration adapters |
+| K — programming, records and train configuration | Read-only ordered existing consist membership and identity evidence implemented; address/record programming, train creation/composition and persistent configuration adapters still planned |
 | L — timing, sequences and cancellation | Native send timing and fixed sequences implemented; broader operation tracking/cancellation remains planned |
 | M — queries and diagnostics | Current roster/state/catalog/identity and information/status query tools implemented; validation/export/cache/resync coverage remains planned |
 | N — runtime administration and advanced operations | Planned explicit runtime/node maintenance, raw protocol and restart/update/shutdown adapters |

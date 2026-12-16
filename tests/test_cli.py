@@ -1,6 +1,7 @@
 """Exercise the installed CLI with a real MCP stdio subprocess and no hardware."""
 
 import asyncio
+import os
 import subprocess
 import sys
 
@@ -53,6 +54,7 @@ def test_stdio_demo():
         params = StdioServerParameters(
             command=sys.executable,
             args=["-m", "pytrain_mcp", "--demo"],
+            env={"PYTHONPATH": os.environ.get("PYTHONPATH", "")},
         )
         async with Client(params, read_timeout_seconds=5) as client:
             tools = await client.list_tools()

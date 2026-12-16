@@ -183,7 +183,9 @@ def test_in_memory_mcp_uses_same_runtime(host, monkeypatch, write):
         server = create_attached_server(host.runtime, write=write)
         async with Client(server) as client:
             tools = {tool.name for tool in (await client.list_tools()).tools}
-            assert len(tools) == (33 if write else 15)
+            assert len(tools) == (39 if write else 15)
+            assert ("emergency_stop_engine" in tools) == write
+            assert ("stop_all_engines" in tools) == write
             state = await client.call_tool("get_engine_state", {"tmcc_id": 60})
             assert not state.is_error
             assert state.structured_content["component"]["speed"] == 12
@@ -202,8 +204,11 @@ def test_in_memory_mcp_uses_same_runtime(host, monkeypatch, write):
     asyncio.run(check())
 
 
-def test_detaching_during_request_construction_prevents_late_send(host, monkeypatch):
+@pytest.mark.parametrize("action", ["horn", "reset", "native_stop"])
+def test_detaching_during_request_construction_prevents_late_send(host, monkeypatch, action):
     import threading
+
+    from pytrain_mcp import safety_commands
 
     entered = threading.Event()
     release = threading.Event()
@@ -215,11 +220,15 @@ def test_detaching_during_request_construction_prevents_late_send(host, monkeypa
         return request
 
     monkeypatch.setattr(controls, "build_request", build)
+    monkeypatch.setattr(safety_commands, "build_reset", build)
+    monkeypatch.setattr(safety_commands, "build_native_stop", build)
+    state = host.runtime.store.states[("ENGINE", 60)]
+    state.cancel_ramps = Mock()
 
     async def check():
         backend = NativeBackend.attach(host.runtime, write=True)
         await backend.start()
-        task = asyncio.create_task(backend.execute("engine", 60, "horn"))
+        task = asyncio.create_task(backend.execute("engine", 60, action))
         try:
             assert await asyncio.to_thread(entered.wait, 2)
             await backend.aclose()
@@ -228,6 +237,7 @@ def test_detaching_during_request_construction_prevents_late_send(host, monkeypa
         with pytest.raises(BackendError):
             await task
         request.send.assert_not_called()
+        state.cancel_ramps.assert_not_called()
 
     asyncio.run(check())
 

@@ -123,7 +123,10 @@ stop execution for that utterance. Submitted results and unresolved delivery
 are distinct from physical confirmation. No background AI activity is scheduled.
 
 `pytrain-chat` uses the existing stdio launcher for native layouts and an
-in-memory demo MCP client. Without a mode flag it discovers a PyTrain server.
+in-memory demo MCP client. The source console explicitly starts its sibling
+`cli/pytrain-mcp.py` with the current Python interpreter, so the subprocess
+also imports the checkout rather than an installed version. Installed console
+entry points continue to use the module launcher. Without a mode flag it discovers a PyTrain server.
 Both launchers share a bounded startup-options parser, including explicit
 Base discovery, optional SER2 and native echo/debug; the standalone MCP
 launcher continues to require an explicit mode. Native diagnostics remain
@@ -139,3 +142,28 @@ route/accessory programming, LCS/PDI, record/configuration, diagnostics,
 administration and deployment. A raw CLI subprocess is not the implementation
 of these APIs. The roadmap tracks remaining families explicitly. Remote/voice
 clients can reuse the interpreter, schemas and dispatch without changing manual controllers.
+
+
+## Semantic reset/stop and broadcast adapters
+
+Named semantic operations are distinct from scalar enum commands. Full RESET
+preserves native dependency generation; RESET_ONLY suppresses generated
+dependents but shares wire bytes and can still be decoded as RESET on echo.
+Reset, native stop and emergency stop preempt ramp owners through the native
+state API. Emergency uses the PyCab-style context dialogue where applicable,
+immediate speed zero and a delayed acknowledgement. No dialogue-first sleep
+delays the zero-speed command.
+
+Explicit engine-address broadcasts validate protocol and sequencing, bypass
+the engine-99 roster lookup, preserve the native shutdown prefixes and preempt
+ramp owners. They do not issue TRAIN99 or layout power commands. Attachment
+lifecycle checks guard request construction, preemption and send boundaries.
+The manual controls remain independent of the AI interpreter.
+
+Consist reads retain the condensed components map and add reported ordered
+membership, head address, position/orientation, programmed address/record
+number, flags and exact identity evidence. Unknown membership differs from
+known empty membership; unresolved/record-mismatched members remain visible.
+Upstream D4 decoding may omit unavailable records. These are read-only
+descriptions, not creation or programming of trains. See the README for
+semantic operation details and limitations.

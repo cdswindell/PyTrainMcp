@@ -1,0 +1,7 @@
+# Dependencies for running the source checkout, including pytrain-chat.
+# Keep these in sync with the core dependencies and openai extra in pyproject.toml.
+# Native layouts also need PyTrain (install only if not already available).
+mcp>=2.3,<3
+anyio>=4.9,<5
+jsonschema>=4.20,<5
+openai>=2,<3

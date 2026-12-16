@@ -11,9 +11,15 @@ Base connection inside PyCab.
 In your PyTrainMcp checkout and activated virtual environment:
 
 ```bash
-python -m pip install -e '.[openai,dev]'
-pytrain-chat --help
+python -m pip install -r requirements.txt
+python cli/pytrain-chat.py --help
 ```
+
+The source launcher imports the checked-out code and starts the sibling
+`cli/pytrain-mcp.py` in the same Python environment for native operation.
+No editable install of PyTrainMcp is required. If using an installed package,
+substitute the `pytrain-chat` command for `python cli/pytrain-chat.py` in
+all examples. Both entry points accept the same arguments.
 
 1. Create an API project and API key at [OpenAI API keys](https://platform.openai.com/api-keys).
    Enable API billing if needed; API usage is billed independently of ChatGPT.
@@ -28,7 +34,7 @@ pytrain-chat --help
 
    Paste the key when prompted. Do not put it in the repository, config.toml,
    Flatpak manifest, application logs or a shared command history.
-3. Start with `pytrain-chat --demo --write --trace`. Demo needs the AI API
+3. Start with `python cli/pytrain-chat.py --demo --write --trace`. Demo needs the AI API
    but never contacts real trains. `--write` is necessary to simulate controls.
 
 By default the console uses `gpt-5-mini`. Specify `--model MODEL` or set
@@ -59,21 +65,22 @@ MCP call arguments and actual structured results. Without trace, write receipts
 are still shown. A one-shot invocation is useful for queries:
 
 ```bash
-pytrain-chat --demo --command "Which switches are configured?" --trace
+python cli/pytrain-chat.py --demo --command "Which switches are configured?" --trace
 ```
 
 ## Connect to the real layout
 
 ```bash
-python -m pip install -e '.[native,openai,dev]'
-pytrain-chat -client --trace
-pytrain-chat -server YOUR_PYTRAIN_SERVER --trace
+# Only if PyTrain is not already available in your environment:
+python -m pip install 'pytrain-ogr>=2.17.12,<3'
+python cli/pytrain-chat.py -client --trace
+python cli/pytrain-chat.py -server YOUR_PYTRAIN_SERVER --trace
 ```
 
 Replace the address and optionally supply a TCP port. Once queries work, use:
 
 ```bash
-pytrain-chat -server YOUR_PYTRAIN_SERVER --write --engine 60 --trace
+python cli/pytrain-chat.py -server YOUR_PYTRAIN_SERVER --write --engine 60 --trace
 ```
 
 The console uses the usual PyTrain startup conventions:
@@ -107,7 +114,7 @@ remain independent of the AI service.
 
 The provider-neutral class is reusable by an application that already has
 a connected MCP Client. To share an initialized PyTrain runtime, use the
-embedded API (install `.[openai]`, not another PyTrain distribution):
+embedded API (with the OpenAI SDK available; do not install another PyTrain distribution):
 
 ```python
 from mcp import Client
@@ -163,7 +170,7 @@ integration are not part of this phase.
 
 ```bash
 tox -p
-python -m pytest tests/test_interpreter.py tests/test_openai_provider.py tests/test_chat.py
+PYTHONPATH=src python -m pytest tests/test_interpreter.py tests/test_openai_provider.py tests/test_chat.py tests/test_source_launchers.py
 ```
 
 The optional SDK HTTP contract test requires the OpenAI extra; without it, that

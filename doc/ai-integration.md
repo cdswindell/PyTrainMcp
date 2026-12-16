@@ -23,22 +23,37 @@ On macOS or Linux, in a terminal:
 ```bash
 git clone https://github.com/cdswindell/PyTrainMcp.git
 cd PyTrainMcp
-python3 -m venv .venv         # Python 3.11 or newer
-source .venv/bin/activate
-python -m pip install -e '.[dev]'
-pytrain-mcp --version
-command -v pytrain-mcp
+# In an activated Python 3.11+ environment (existing virtualenv is fine):
+python -m pip install -r requirements.txt
+python cli/pytrain-mcp.py --version
+command -v python
+pwd
 ```
 
-Use the **absolute path** printed by the last command in host configuration.
-The examples below use `/Users/you/dev/PyTrainMcp/.venv/bin/pytrain-mcp`;
-replace it with your own installation path.
+For a source checkout, use the absolute path to your Python interpreter as
+the host's command and the absolute path to `cli/pytrain-mcp.py` as the first
+argument, followed by the MCP mode and other options. For example:
+
+```toml
+[mcp_servers.pytrain]
+command = "/Users/you/dev/PyTrainMcpEnv/bin/python"
+args = ["/Users/you/dev/PyTrainMcpEnv/PyTrainMcp/cli/pytrain-mcp.py", "--demo"]
+startup_timeout_sec = 90
+tool_timeout_sec = 30
+```
+
+No editable installation is needed. The remaining examples show the equivalent
+packaged console command `/Users/you/dev/PyTrainMcp/.venv/bin/pytrain-mcp`;
+if running from source, replace that command with your Python interpreter and
+prepend the absolute script path to the argument list. In the live examples,
+retain that script path when changing the mode arguments.
 
 Demo mode needs no PyTrain installation or layout connection. Before switching
 to a real layout, install native support in the same environment:
 
 ```bash
-python -m pip install -e '.[native,dev]'
+# Only if PyTrain is not already available:
+python -m pip install 'pytrain-ogr>=2.17.12,<3'
 ```
 
 Choose exactly one startup mode:
@@ -110,7 +125,7 @@ tool_timeout_sec = 30
 ```
 
 Merge this table into the existing file; don't replace other server
-configurations. To switch to a live layout, install the native extra above and
+configurations. To switch to a live layout, make PyTrain available as above and
 change only the arguments, replacing the example hostname with your real
 PyTrain server:
 
@@ -148,7 +163,7 @@ Merge this entry into `mcpServers` (preserving existing entries):
 ```
 
 Fully quit and reopen the desktop application, then check its available tools
-in the connector menu. For live mode, after installing the native extra,
+in the connector menu. For live mode, after making PyTrain available,
 replace the demo argument with an argument array such as
 `["--server", "your-pytrain-server.local", "--startup-timeout", "60"]`.
 
@@ -173,7 +188,8 @@ The simulated Hudson has unknown speed. A successful empty roster is not the
 same as a scope whose data could not be retrieved.
 
 You can test the MCP protocol without any AI service or subscription. From
-the installed environment:
+the checkout with your Python environment activated (for installed packages,
+replace the script path in `args` with `["-m", "pytrain_mcp", "--demo"]`):
 
 ```bash
 python - <<'PY'
@@ -184,7 +200,7 @@ from mcp import Client, StdioServerParameters
 async def main():
     params = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "pytrain_mcp", "--demo"],
+        args=["cli/pytrain-mcp.py", "--demo"],
     )
     async with Client(params, read_timeout_seconds=10) as client:
         print("Tools:", [tool.name for tool in (await client.list_tools()).tools])
