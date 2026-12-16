@@ -102,10 +102,36 @@ executed by real-time timers; delayed effects are not immediately applied.
 Simulated control selections do not pretend to confirm physical movement,
 light output, sound, doors, couplers, or asynchronous device responses.
 
+## Natural-language client
+
+`pytrain_mcp.ai` is a provider-neutral MCP client-side layer, separate from
+command translation and native runtime ownership. CommandInterpreter discovers
+typed tool schemas from an already connected MCP Client, filters them against
+the supported layout tool names and annotations, and requests function calls
+from a ModelProvider. The OpenAI Responses adapter uses non-strict function
+schemas to preserve MCP optional fields/defaults; the interpreter validates
+arguments locally against their JSON schemas, and the MCP/native backend
+retains its own validation and submission rules.
+
+Write invocation needs explicit write enablement and an asynchronous application
+approval function; CLI live writes require terminal confirmation. The demo can
+automatically approve simulated operations. Model sessions and bounded tool
+loops are scoped to one utterance, with optional host-supplied engine/train
+selection. No implicit target is chosen by the application. Failed or ambiguous
+identity resolution, rejected or invalid calls, repeated writes or tool errors
+stop execution for that utterance. Submitted results and unresolved delivery
+are distinct from physical confirmation. No background AI activity is scheduled.
+
+`pytrain-chat` uses the existing stdio launcher for native layouts and an
+in-memory demo MCP client. A future PyCab voice/text controller can instead use
+the embedded server and the same interpreter. Provider and microphone concerns
+remain separate; no AI dependencies are required to operate the MCP server.
+See [Natural-language integration](natural-language.md).
+
 ## Extension boundary
 
 Upcoming B/H–O coverage uses typed adapters for remaining driving commands,
 route/accessory programming, LCS/PDI, record/configuration, diagnostics,
 administration and deployment. A raw CLI subprocess is not the implementation
 of these APIs. The roadmap tracks remaining families explicitly. Remote/voice
-clients can reuse schemas and dispatch later without changing manual controllers.
+clients can reuse the interpreter, schemas and dispatch without changing manual controllers.

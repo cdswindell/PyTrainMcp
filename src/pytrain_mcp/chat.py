@@ -1,0 +1,213 @@
+"""Interactive natural-language console; PyTrain commands stay local to MCP."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import sys
+
+from mcp import Client, StdioServerParameters
+
+from .__main__ import _timeout
+from .ai import AIError, CommandContext, CommandInterpreter
+from .ai.models import ToolInvocation
+from .ai.providers.openai import DEFAULT_MODEL, OpenAIProvider
+from .demo import DemoBackend
+from .server import create_server
+
+
+def _id(value: str) -> int:
+    try:
+        address = int(value)
+        if 1 <= address <= 9999:
+            return address
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError("TMCC ID must be between 1 and 9999.")
+
+
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="pytrain-chat", description="Interpret model railroad commands via local PyTrain MCP."
+    )
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--demo", action="store_true", help="Use a simulated layout (AI is online).")
+    modes.add_argument(
+        "--server", metavar="HOST[:PORT]", help="Connect to an existing PyTrain server."
+    )
+    modes.add_argument("--discover", action="store_true", help="Discover a PyTrain server.")
+    modes.add_argument(
+        "--base", metavar="IP[:PORT]", help="Start direct Base mode; no other server."
+    )
+    parser.add_argument(
+        "--write", action="store_true", help="Enable writes; live writes require approval."
+    )
+    parser.add_argument("--model", default=os.environ.get("PYTRAIN_MCP_MODEL") or DEFAULT_MODEL)
+    parser.add_argument("--ai-timeout", type=_timeout, default=45.0, metavar="SECONDS")
+    parser.add_argument("--startup-timeout", type=_timeout, default=30.0, metavar="SECONDS")
+    parser.add_argument("--command", metavar="TEXT", help="Process one command, then exit.")
+    parser.add_argument("--trace", action="store_true", help="Show local MCP calls and results.")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--engine", type=_id, metavar="TMCC_ID", help="Set the selected engine.")
+    selection.add_argument("--train", type=_id, metavar="TMCC_ID", help="Set the selected train.")
+    return parser.parse_args(argv)
+
+
+def _target(args):
+    if args.demo:
+        return create_server(DemoBackend(), demo=True, write=args.write)
+    # This is an external standalone console, not an embedded GUI. Reuse the
+    # tested stdio launcher for native startup, sync and shielded shutdown.
+    cmd = ["-m", "pytrain_mcp", "--startup-timeout", str(args.startup_timeout)]
+    if args.server is not None:
+        cmd.extend(["--server", args.server])
+    elif args.base is not None:
+        cmd.extend(["--base", args.base])
+    else:
+        cmd.append("--discover")
+    if args.write:
+        cmd.append("--write")
+    return StdioServerParameters(command=sys.executable, args=cmd)
+
+
+async def _approve_live(invocation: ToolInvocation) -> bool:
+    # An exact per-call approval, not an AI-generated confirmation or a queued
+    # unattended command. Never approve a live write from piped input.
+    print(
+        "LIVE CONTROL: "
+        + invocation.name
+        + " "
+        + json.dumps(invocation.arguments, ensure_ascii=True, sort_keys=True),
+        file=sys.stderr,
+    )
+    if not sys.stdin.isatty():
+        print("Live writes require an interactive terminal.", file=sys.stderr)
+        return False
+    try:
+        return input("Submit this command? [y/N] ").strip().lower() in {"y", "yes"}
+    except (EOFError, OSError):
+        return False
+
+
+async def _approve_demo(_invocation: ToolInvocation) -> bool:
+    return True
+
+
+_HELP = (
+    "Enter a natural-language command or question. /engine ID, /train ID, "
+    "/clear, /help or /quit. Each line is independent, except the selected component."
+)
+
+
+def _selection(text: str) -> CommandContext | None:
+    if text == "/clear":
+        return None
+    parts = text.split()
+    if len(parts) != 2 or parts[0] not in ("/engine", "/train"):
+        raise ValueError("Use /engine ID, /train ID or /clear.")
+    try:
+        return CommandContext(parts[0][1:], _id(parts[1]))
+    except argparse.ArgumentTypeError as exc:
+        raise ValueError(str(exc)) from None
+
+
+def _print_result(result, trace):
+    for event in result.executions:
+        if trace or not event.invocation.read_only:
+            call = event.invocation
+            line = (
+                f"MCP {call.name} {json.dumps(call.arguments, ensure_ascii=True)}: {event.status}"
+            )
+            if trace:
+                line += " " + json.dumps(event.output, ensure_ascii=True)
+            print(line, file=sys.stderr)
+    print(result.text)
+    if result.status != "completed":
+        print(f"Command status: {result.status}", file=sys.stderr)
+
+
+async def _console(args, interpreter):
+    context = (
+        CommandContext("engine", args.engine)
+        if args.engine is not None
+        else CommandContext("train", args.train)
+        if args.train is not None
+        else None
+    )
+
+    async def process(command):
+        try:
+            result = await interpreter.execute(command, context=context)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        _print_result(result, args.trace)
+        return 0 if result.status == "completed" else 1
+
+    if args.command is not None:
+        return await process(args.command)
+
+    print(_HELP)
+    while True:
+        try:
+            label = f"{context.scope} {context.tmcc_id}" if context else "no selection"
+            text = input(f"PyTrain [{label}]> ").strip()
+        except EOFError:
+            return 0
+        if not text:
+            continue
+        if text == "/quit":
+            return 0
+        if text == "/help":
+            print(_HELP)
+        elif text.startswith("/"):
+            try:
+                context = _selection(text)
+            except ValueError as exc:
+                print(str(exc), file=sys.stderr)
+        else:
+            await process(text)
+
+
+async def _run(args):
+    provider = OpenAIProvider(model=args.model, timeout=args.ai_timeout)
+    try:
+        print(
+            f"{'SIMULATED DEMO' if args.demo else 'LIVE LAYOUT'} | "
+            f"{'write enabled' if args.write else 'read-only'} | model {args.model}",
+            file=sys.stderr,
+        )
+        async with Client(
+            _target(args), read_timeout_seconds=max(args.startup_timeout + 10, 35)
+        ) as client:
+            interpreter = CommandInterpreter(
+                client,
+                provider,
+                write=args.write,
+                demo=args.demo,
+                approve=_approve_demo if args.demo else _approve_live,
+                model_timeout=args.ai_timeout,
+            )
+            return await _console(args, interpreter)
+    finally:
+        await provider.aclose()
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    try:
+        return asyncio.run(_run(args))
+    except KeyboardInterrupt:
+        print("Cancelled. Check layout state if a live command was in progress.", file=sys.stderr)
+        return 130
+    except AIError as exc:
+        print(f"PyTrain chat: {exc}", file=sys.stderr)
+    except Exception:
+        print("PyTrain chat failed. Check MCP connection and configuration.", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

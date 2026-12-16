@@ -44,5 +44,7 @@ timeouts and lifecycle tests. Live layout commands require explicit user
 instructions; automated tests send no physical commands. Submitted requests
 remain distinct from observed or physically confirmed effects.
 
-Voice clients and authenticated remote transport remain future integration topics
-that can reuse the shared schemas and command facade.
+Phase 1 natural-language interpretation and a standalone text console are
+implemented, using a provider-neutral MCP client and optional OpenAI adapter.
+Phase 2 standalone audio and Phase 3 PyCab voice integration, plus authenticated
+remote transport, remain future work that can reuse this layer.

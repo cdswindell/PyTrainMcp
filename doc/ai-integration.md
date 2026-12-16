@@ -5,7 +5,9 @@ The following host configurations use stdio. It exposes roster and state
 queries by default. Add `--write` to enable the controls documented in
 [the README](../README.md#enable-layout-controls). An MCP host launches the server as a
 subprocess and communicates through standard input/output. No HTTP listener,
-API key, language model or speech recognition is built into PyTrainMcp.
+API key, language model or speech recognition is required by the standalone MCP server.
+The optional [natural-language console](natural-language.md) is a separate MCP
+client that uses the OpenAI API; these host settings do not require it.
 Applications that already own a PyTrain runtime can instead use the
 [embedded MCP API](../README.md#attach-to-an-existing-pytrain-runtime-python-api)
 with an in-memory MCP client.

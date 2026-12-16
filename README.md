@@ -141,6 +141,56 @@ Create a new attachment/server for a new session; the old backend is single-use.
 See [Architecture](doc/architecture.md#embedding-in-a-host-application) for
 lifecycle and timing details. **No changes to PyCab have been made.**
 
+## Natural-language console (Phase 1)
+
+The optional `pytrain-chat` application turns typed questions and instructions
+into the existing MCP operations via the OpenAI Responses API. Start with the
+fictional demo layout (the AI API itself needs an internet connection):
+
+```bash
+python -m pip install -e '.[openai,dev]'
+# Set OPENAI_API_KEY from your own OpenAI API project, using your secure
+# environment or shell secret manager; do not commit the key.
+pytrain-chat --demo --write --trace
+```
+
+Set `OPENAI_API_KEY` before launch. The default model is `gpt-5-mini`;
+choose another function-calling Responses model using `--model` or
+`PYTRAIN_MCP_MODEL`. API usage is separate from your ChatGPT subscription.
+Demo writes affect simulated state/events only. Examples:
+
+* Which engines are on the layout?
+* Set the Santa Fe's momentum to high.
+* Turn on the bell on engine 60.
+* Which routes are configured?
+* What is the speed of this engine? (Select one with `/engine 60` first.)
+
+The console supports `/engine ID`, `/train ID`, `/clear`, `/help`, `/quit`,
+`--engine ID`/ `--train ID`, and an optional one-shot command:
+
+```bash
+pytrain-chat --demo --trace --command "Which engines are moving?"
+```
+
+Use your running PyTrain server once the demo is working:
+```bash
+python -m pip install -e '.[native,openai,dev]'
+pytrain-chat --server 192.168.1.100 --trace
+pytrain-chat --server 192.168.1.100 --write --engine 60 --trace
+```
+
+Replace the example address with your PyTrain server. Live mode starts the
+existing native MCP subprocess. Reads are enabled by default; **every live
+write requires explicit confirmation in an interactive terminal**, even when
+`--write` is supplied. No voice input or PyCab code is included yet.
+Prompts, tool descriptions, selected component and needed MCP tool results
+(e.g. roster names and state) are sent to the AI provider. No API key goes
+into the MCP tool arguments. Use demo first and only choose live mode if
+you are comfortable sending that data to the configured provider.
+
+See [Natural-language integration](doc/natural-language.md) for configuration,
+examples, application embedding and testing.
+
 ## Tools
 
 | Tool | Arguments | Description |
