@@ -7,20 +7,30 @@ import pytest
 from test_interpreter import ScriptedProvider, call
 
 from pytrain_mcp import chat
+from pytrain_mcp.__main__ import _parse_args as parse_mcp_args
 from pytrain_mcp.ai.models import ModelTurn, ToolInvocation
+from pytrain_mcp.native import NativeBackend
 
 
 @pytest.mark.parametrize(
     "args",
     [
-        [],
         ["--demo", "--server", "localhost"],
+        ["-client", "-server", "localhost"],
+        ["-base", "-client"],
+        ["-server"],
+        ["-ser2"],
+        ["-client", "-ser2"],
+        ["-server", "localhost", "-ser2"],
+        ["--demo", "-ser2"],
+        ["--demo", "-echo"],
+        ["--demo", "-debug"],
         ["--demo", "--engine", "0"],
         ["--demo", "--engine", "60", "--train", "1"],
         ["--demo", "--ai-timeout", "nan"],
     ],
 )
-def test_chat_requires_explicit_connection_and_valid_options(args):
+def test_chat_rejects_conflicting_connections_and_invalid_options(args):
     with pytest.raises(SystemExit) as exc:
         chat._parse_args(args)
     assert exc.value.code == 2
@@ -38,6 +48,48 @@ def test_native_console_uses_existing_stdio_launcher():
         "localhost:1234",
         "--write",
     ]
+
+
+@pytest.mark.parametrize(
+    ("options", "native_suffix"),
+    [
+        ([], ["-client"]),
+        (["-client"], ["-client"]),
+        (["--client"], ["-client"]),
+        (["--discover"], ["-client"]),
+        (["-server", "192.168.1.100"], ["-server", "192.168.1.100"]),
+        (["--server", "localhost:1234"], ["-server", "localhost", "-server_port", "1234"]),
+        (["-base"], ["-base"]),
+        (["--base"], ["-base"]),
+        (["-base", "192.168.1.101"], ["-base", "192.168.1.101"]),
+        (["--base", "192.168.1.101:5000"], ["-base", "192.168.1.101:5000"]),
+        (["-base", "-ser2"], ["-base", "-ser2"]),
+        (["-base", "192.168.1.101", "-ser2"], ["-base", "192.168.1.101", "-ser2"]),
+        (["-echo"], ["-client", "-echo"]),
+        (["-client", "-debug", "-echo"], ["-client", "-echo", "-debug"]),
+        (["-server", "localhost", "-echo", "-debug"], ["-server", "localhost", "-echo", "-debug"]),
+        (["-base", "-ser2", "-echo", "-debug"], ["-base", "-ser2", "-echo", "-debug"]),
+        (["--base", "--ser2", "--echo", "--debug"], ["-base", "-ser2", "-echo", "-debug"]),
+    ],
+)
+def test_chat_startup_options_reach_native_pytrain(options, native_suffix):
+    # Verify the full mapping: console parser -> stdio subprocess argv ->
+    # MCP parser -> NativeBackend constructor -> actual PyTrain startup argv.
+    # Never construct the PyTrain singleton or open a network/serial device.
+    args = chat._parse_args([*options, "--write", "--trace", "--command", "Which engines?"])
+    assert args.command == "Which engines?" and args.trace
+    target = chat._target(args)
+    mcp_args = parse_mcp_args(target.args[2:])
+    assert mcp_args.write is True
+    backend = NativeBackend(
+        server=mcp_args.server,
+        discover=mcp_args.discover,
+        base=mcp_args.base,
+        ser2=mcp_args.ser2,
+        echo=mcp_args.echo,
+        debug=mcp_args.debug,
+    )
+    assert backend._args == ["-api", "-headless", "-no_wait", "-no_cache_sync", *native_suffix]
 
 
 def test_live_approval_rejects_piped_input(monkeypatch):

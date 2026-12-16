@@ -16,6 +16,7 @@ from .ai.models import ToolInvocation
 from .ai.providers.openai import DEFAULT_MODEL, OpenAIProvider
 from .demo import DemoBackend
 from .server import create_server
+from .startup import add_connection_options, finalize_connection_options
 
 
 def _id(value: str) -> int:
@@ -32,15 +33,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="pytrain-chat", description="Interpret model railroad commands via local PyTrain MCP."
     )
-    modes = parser.add_mutually_exclusive_group(required=True)
-    modes.add_argument("--demo", action="store_true", help="Use a simulated layout (AI is online).")
-    modes.add_argument(
-        "--server", metavar="HOST[:PORT]", help="Connect to an existing PyTrain server."
-    )
-    modes.add_argument("--discover", action="store_true", help="Discover a PyTrain server.")
-    modes.add_argument(
-        "--base", metavar="IP[:PORT]", help="Start direct Base mode; no other server."
-    )
+    add_connection_options(parser, require_mode=False)
+    parser.epilog = "With no connection options, discover an existing PyTrain server (client mode)."
     parser.add_argument(
         "--write", action="store_true", help="Enable writes; live writes require approval."
     )
@@ -52,7 +46,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--engine", type=_id, metavar="TMCC_ID", help="Set the selected engine.")
     selection.add_argument("--train", type=_id, metavar="TMCC_ID", help="Set the selected train.")
-    return parser.parse_args(argv)
+    return finalize_connection_options(parser, parser.parse_args(argv), default_client=True)
 
 
 def _target(args):
@@ -64,9 +58,14 @@ def _target(args):
     if args.server is not None:
         cmd.extend(["--server", args.server])
     elif args.base is not None:
-        cmd.extend(["--base", args.base])
+        cmd.append("--base")
+        if args.base:
+            cmd.append(args.base)
     else:
         cmd.append("--discover")
+    for option in ("ser2", "echo", "debug"):
+        if getattr(args, option):
+            cmd.append(f"--{option}")
     if args.write:
         cmd.append("--write")
     return StdioServerParameters(command=sys.executable, args=cmd)

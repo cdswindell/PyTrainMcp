@@ -123,7 +123,11 @@ stop execution for that utterance. Submitted results and unresolved delivery
 are distinct from physical confirmation. No background AI activity is scheduled.
 
 `pytrain-chat` uses the existing stdio launcher for native layouts and an
-in-memory demo MCP client. A future PyCab voice/text controller can instead use
+in-memory demo MCP client. Without a mode flag it discovers a PyTrain server.
+Both launchers share a bounded startup-options parser, including explicit
+Base discovery, optional SER2 and native echo/debug; the standalone MCP
+launcher continues to require an explicit mode. Native diagnostics remain
+separate from the stdio protocol. A future PyCab voice/text controller can instead use
 the embedded server and the same interpreter. Provider and microphone concerns
 remain separate; no AI dependencies are required to operate the MCP server.
 See [Natural-language integration](natural-language.md).

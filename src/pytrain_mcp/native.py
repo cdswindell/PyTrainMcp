@@ -146,6 +146,9 @@ class NativeBackend:
         server: str | None = None,
         discover: bool = False,
         base: str | None = None,
+        ser2: bool = False,
+        echo: bool = False,
+        debug: bool = False,
         startup_timeout: float = 30.0,
         shutdown_timeout: float = 5.0,
         read_timeout: float = 5.0,
@@ -157,6 +160,10 @@ class NativeBackend:
             raise ValueError("Select exactly one of server, discover, base or existing runtime.")
         if runtime is not None and (runtime_factory is not None or scope_map is not None):
             raise ValueError("An existing runtime cannot be combined with a factory or scope map.")
+        if runtime is not None and (ser2 or echo or debug):
+            raise ValueError("An attached runtime cannot be reconfigured with startup options.")
+        if ser2 and base is None:
+            raise ValueError("SER2 requires Base server mode.")
         for value in (startup_timeout, shutdown_timeout, read_timeout):
             if not math.isfinite(value) or value <= 0:
                 raise ValueError("Timeouts must be finite and positive.")
@@ -169,10 +176,17 @@ class NativeBackend:
             if port is not None:
                 args.extend(("-server_port", str(port)))
         elif base is not None:
-            host, port = _parse_endpoint(base, base=True)
-            args.extend(("-base", host if port is None else f"{host}:{port}"))
+            args.append("-base")
+            # The empty string is the explicit Base discovery mode. Omitting
+            # the option entirely (None) still means no direct Base connection.
+            if base != "":
+                host, port = _parse_endpoint(base, base=True)
+                args.append(host if port is None else f"{host}:{port}")
         elif discover:
             args.append("-client")
+        for option, enabled in (("-ser2", ser2), ("-echo", echo), ("-debug", debug)):
+            if enabled:
+                args.append(option)
         self._owns_runtime = runtime is None
         self._write_enabled = write
         self._args = args

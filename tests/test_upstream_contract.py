@@ -88,6 +88,15 @@ def upstream(monkeypatch):
         ({"server": "layout.local:5511"}, "layout.local", None, 5511),
         ({"discover": True}, None, None, None),
         ({"base": "127.0.0.1:5555"}, None, ["127.0.0.1:5555"], None),
+        ({"base": ""}, None, [], None),
+        ({"base": "", "ser2": True}, None, [], None),
+        (
+            {"base": "127.0.0.1", "ser2": True, "echo": True, "debug": True},
+            None,
+            ["127.0.0.1"],
+            None,
+        ),
+        ({"discover": True, "echo": True, "debug": True}, None, None, None),
     ],
 )
 def test_actual_pytrain_accepts_native_cli_arguments(
@@ -97,7 +106,10 @@ def test_actual_pytrain_accepts_native_cli_arguments(
     backend = NativeBackend(**mode)
     args = upstream.API.command_line_parser().parse_args(backend._args)
     assert args.api and args.headless and args.no_wait and args.no_cache_sync
-    assert not args.repair and not args.ser2
+    assert not args.repair
+    assert args.ser2 == mode.get("ser2", False)
+    assert args.echo == mode.get("echo", False)
+    assert args.debug == mode.get("debug", False)
     assert args.buttons_file is None and args.replay_file is None
     assert args.server == expected_server
     assert args.base == expected_base

@@ -95,6 +95,13 @@ def make_backend(runtime: Runtime, **kwargs) -> NativeBackend:
         ({"server": "127.0.0.1:5160"}, ["-server", "127.0.0.1", "-server_port", "5160"]),
         ({"discover": True}, ["-client"]),
         ({"base": "192.168.1.50:5000"}, ["-base", "192.168.1.50:5000"]),
+        ({"base": ""}, ["-base"]),
+        ({"base": "", "ser2": True}, ["-base", "-ser2"]),
+        (
+            {"base": "192.168.1.50", "ser2": True, "echo": True, "debug": True},
+            ["-base", "192.168.1.50", "-ser2", "-echo", "-debug"],
+        ),
+        ({"discover": True, "echo": True, "debug": True}, ["-client", "-echo", "-debug"]),
     ],
 )
 def test_native_mode_arguments_and_lifecycle(monkeypatch, kwargs, suffix):
@@ -134,6 +141,11 @@ def test_native_mode_arguments_and_lifecycle(monkeypatch, kwargs, suffix):
         {},
         {"server": "localhost", "discover": True},
         {"base": "10.0.0.1", "server": "localhost"},
+        {"discover": True, "ser2": True},
+        {"server": "localhost", "ser2": True},
+        {"runtime": object(), "echo": True},
+        {"runtime": object(), "debug": True},
+        {"runtime": object(), "ser2": True},
         {"server": "-base"},
         {"server": "https://example.com"},
         {"server": "localhost:0"},

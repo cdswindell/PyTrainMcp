@@ -76,8 +76,15 @@ pytrain-mcp --discover
 Or start PyTrain directly against a Base 3:
 
 ```bash
-pytrain-mcp --base 192.168.1.101
+pytrain-mcp -base 192.168.1.101
+pytrain-mcp -base                 # Discover the Base 3 automatically.
+pytrain-mcp -base -ser2          # Also connect to an LCS SER2 module.
 ```
+
+The standalone MCP launcher accepts the PyTrain-style aliases `-client`,
+`-server`, and `-base` alongside its existing long options. Add `-echo`
+or `-debug` for native diagnostics (written to stderr, not the MCP stream).
+It still requires an explicit connection mode.
 
 **Direct Base mode starts its own PyTrain server.** Do not select this mode if a
 PyTrain server is already controlling that Base. For the initial test, use the
@@ -175,12 +182,20 @@ pytrain-chat --demo --trace --command "Which engines are moving?"
 Use your running PyTrain server once the demo is working:
 ```bash
 python -m pip install -e '.[native,openai,dev]'
-pytrain-chat --server 192.168.1.100 --trace
-pytrain-chat --server 192.168.1.100 --write --engine 60 --trace
+pytrain-chat                             # Discover a PyTrain server.
+pytrain-chat -client                     # Same as no connection arguments.
+pytrain-chat -server 192.168.1.100 --trace
+pytrain-chat -server 192.168.1.100 --write --engine 60 --trace
 ```
 
-Replace the example address with your PyTrain server. Live mode starts the
-existing native MCP subprocess. Reads are enabled by default; **every live
+Replace the example address with your PyTrain server. For standalone server
+operation, use `pytrain-chat -base [IP]` (discover Base 3 if IP is omitted);
+add `-ser2` to also attach an LCS SER2 module. Use direct Base mode only
+when there is no existing PyTrain server managing the Base. Add `-echo`
+for received-command echoing or `-debug` for PyTrain debug logging (native
+output is sent to stderr). Existing long options `--discover`, `--server`,
+and `--base` remain supported, as do `--demo` and chat-specific options.
+Live mode starts the existing native MCP subprocess. Reads are enabled by default; **every live
 write requires explicit confirmation in an interactive terminal**, even when
 `--write` is supplied. No voice input or PyCab code is included yet.
 Prompts, tool descriptions, selected component and needed MCP tool results

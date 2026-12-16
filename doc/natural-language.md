@@ -66,18 +66,36 @@ pytrain-chat --demo --command "Which switches are configured?" --trace
 
 ```bash
 python -m pip install -e '.[native,openai,dev]'
-pytrain-chat --server YOUR_PYTRAIN_SERVER --trace
+pytrain-chat -client --trace
+pytrain-chat -server YOUR_PYTRAIN_SERVER --trace
 ```
 
 Replace the address and optionally supply a TCP port. Once queries work, use:
 
 ```bash
-pytrain-chat --server YOUR_PYTRAIN_SERVER --write --engine 60 --trace
+pytrain-chat -server YOUR_PYTRAIN_SERVER --write --engine 60 --trace
 ```
 
-The CLI also supports the MCP launcher's explicit `--discover` and `--base`
-modes. Never select direct Base mode while another server is managing that Base.
-The dedicated stdio MCP subprocess owns the native runtime. This is not
+The console uses the usual PyTrain startup conventions:
+
+| Arguments to `pytrain-chat` | Runtime behavior |
+|---|---|
+| None or `-client` | Discover a running PyTrain server; client mode. |
+| `-server HOST[:PORT]` | Connect to a specific PyTrain server; client mode. |
+| `-base [IP[:PORT]]` | Start a PyTrain server connected to Base 3; discover it automatically if no IP is given. |
+| `-base [IP[:PORT]] -ser2` | Connect to Base 3 and LCS SER2 in server mode (PyTrain's default serial settings). |
+| `-echo` | Echo received TMCC/PDI commands. |
+| `-debug` | Enable native PyTrain debug logging. |
+| `--demo` | Use fictional, simulated state; no native runtime. |
+
+The original long options (`--discover`, `--server`, `--base`) remain
+available; `--client`, `--ser2`, `--echo`, and `--debug` are also aliases.
+Connection modes are mutually exclusive. SER2 requires Base mode, and
+native diagnostics are not available in demo mode (use `--trace` instead).
+Native echo and logging go to stderr; `--trace` separately shows AI/MCP
+tool calls and results. Normal PyTrain defaults are retained for serial
+settings. Never select direct Base mode while another server is managing
+that Base. The dedicated stdio MCP subprocess owns the native runtime. This is not
 a network-facing MCP server. Each live write shows the exact tool name and
 arguments (including default scope), and requires an affirmative interactive
 terminal response. Piped input cannot approve a live write. The operator

@@ -13,6 +13,7 @@ import anyio
 from .backend import BackendError
 from .demo import DemoBackend
 from .server import create_server
+from .startup import add_connection_options, finalize_connection_options
 
 
 def _timeout(value: str) -> float:
@@ -30,21 +31,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         prog="pytrain-mcp",
         description="Model Context Protocol server for PyTrain (stdio transport).",
     )
-    modes = parser.add_mutually_exclusive_group(required=True)
-    modes.add_argument("--demo", action="store_true", help="Use a fictional, offline layout.")
-    modes.add_argument(
-        "--server",
-        metavar="HOST[:PORT]",
-        help="Connect as a client to an existing PyTrain server.",
-    )
-    modes.add_argument(
-        "--discover", action="store_true", help="Explicitly discover an existing PyTrain server."
-    )
-    modes.add_argument(
-        "--base",
-        metavar="IP[:PORT]",
-        help="Start PyTrain in direct Base mode. Do not use alongside another PyTrain server.",
-    )
+    add_connection_options(parser, require_mode=True)
     parser.add_argument(
         "--startup-timeout",
         type=_timeout,
@@ -58,7 +45,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     except PackageNotFoundError:
         installed_version = "development"
     parser.add_argument("--version", action="version", version=f"%(prog)s {installed_version}")
-    return parser.parse_args(argv)
+    return finalize_connection_options(parser, parser.parse_args(argv), default_client=False)
 
 
 async def _serve(args: argparse.Namespace) -> None:
@@ -74,6 +61,9 @@ async def _serve(args: argparse.Namespace) -> None:
             server=args.server,
             discover=args.discover,
             base=args.base,
+            ser2=args.ser2,
+            echo=args.echo,
+            debug=args.debug,
             startup_timeout=args.startup_timeout,
             write=args.write,
         )

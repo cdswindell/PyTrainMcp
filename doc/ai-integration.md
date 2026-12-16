@@ -48,7 +48,13 @@ Choose exactly one startup mode:
 | `--demo` | Simulated layout; safe for offline integration tests. |
 | `--server HOST[:PORT]` | Connect as a client to the existing PyTrain server (recommended live mode). Replace HOST with its actual local address. |
 | `--discover` | Explicitly discover an existing PyTrain server on your local network. |
-| `--base IP[:PORT]` | Run PyTrain in direct Base mode, only when no other PyTrain server is managing that layout. |
+| `--base [IP[:PORT]]` | Run PyTrain in direct Base mode, automatically discovering Base 3 if no address is given. Only use when no other PyTrain server is managing that layout. |
+
+The PyTrain-style aliases `-client`, `-server`, and `-base` are accepted.
+Add `-ser2` to Base mode to also attach LCS SER2, or use `-echo` and
+`-debug` for native diagnostics in stderr. The standalone MCP server still
+requires an explicit connection mode, unlike `pytrain-chat` which defaults
+to PyTrain client discovery.
 
 Add `--startup-timeout 60` if initial live synchronization needs more than the
 default 30 seconds. This option is a PyTrain startup timeout; the AI host may
