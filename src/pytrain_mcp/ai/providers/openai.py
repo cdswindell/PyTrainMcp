@@ -32,7 +32,8 @@ class OpenAIProvider:
                 from openai import AsyncOpenAI
             except ImportError:
                 raise AIError(
-                    "OpenAI support requires pip install 'pytrain-mcp[openai]'."
+                    "OpenAI support requires pip install -r requirements.txt from the checkout, "
+                    "or the openai package extra with a package installation."
                 ) from None
             if not os.environ.get("OPENAI_API_KEY", "").strip():
                 raise AIError(

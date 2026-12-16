@@ -517,16 +517,22 @@ class NativeBackend:
                             tmcc_id,
                             scope=native_scope,
                         )
+                    self._guard(runtime)
                     if dialog is not None:
                         dialog.send()
+                    self._guard(runtime)
                     state.cancel_ramps(
                         0, reason="MCP emergency stop", hard_stop=True, yield_speed=0
                     )
+                    self._guard(runtime)
                     request.send()
                     if dialog is not None:
+                        self._guard(runtime)
                         dialog.send(delay=0.2)
                 else:
+                    self._guard(runtime)
                     state.cancel_ramps(0, reason="MCP " + action, hard_stop=True, yield_speed=0)
+                    self._guard(runtime)
                     request.send()
             else:
                 if action == "refueling_sound":
@@ -539,6 +545,7 @@ class NativeBackend:
                     )
                 else:
                     request = build_request(scope, tmcc_id, action, data, snapshot, mode=mode)
+                self._guard(runtime)
                 request.send(**send_options)
             return {
                 "scope": scope,
@@ -620,6 +627,7 @@ class NativeBackend:
             from .safety_commands import build_broadcast
 
             requests = build_broadcast(operation, selected, sequence)
+            self._guard(runtime)
             # Preempt known local/remote owners through the native state API.
             for scope in ("engine", "train"):
                 for state in runtime.store.get_all(self._scope(scope)):
@@ -630,16 +638,19 @@ class NativeBackend:
                         "tmcc" if snapshot.get("control") == "cab-1" else snapshot.get("control")
                     )
                     if len(selected) == 2 or protocol in selected:
+                        self._guard(runtime)
                         state.cancel_ramps(
                             0, reason="MCP broadcast " + operation, hard_stop=True, yield_speed=0
                         )
             if len(selected) == 2:
+                self._guard(runtime)
                 RampRegistry.build().abort_all(
                     reason="MCP broadcast " + operation, target_speed=0, hard_stop=True
                 )
+                self._guard(runtime)
                 CommBuffer.cancel_delayed_requests(99, scope=CommandScope.ENGINE)
-            self._guard(runtime)
             for request in requests:
+                self._guard(runtime)
                 request.send()
             return {
                 "operation": operation,

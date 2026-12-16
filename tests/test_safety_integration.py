@@ -48,6 +48,7 @@ def test_real_reset_enqueue_retains_dependents_but_reset_only_suppresses_generat
 
 
 def test_native_stop_emergency_and_broadcast_preempt_before_sends(monkeypatch):
+    pytest.importorskip("pytrain")
     from pytrain.comm.comm_buffer import CommBuffer
     from pytrain.protocol.command_req import CommandReq
     from pytrain.protocol.sequence.speed_ramp import RampRegistry
