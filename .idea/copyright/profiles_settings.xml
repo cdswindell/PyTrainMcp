@@ -1,0 +1,12 @@
+<component name="CopyrightManager">
+  <settings default="PyTrain Copyright">
+    <LanguageOptions name="Python">
+      <option name="fileTypeOverride" value="3" />
+      <option name="block" value="false" />
+      <option name="separateBefore" value="true" />
+      <option name="separateAfter" value="true" />
+      <option name="lenBefore" value="1" />
+      <option name="lenAfter" value="1" />
+    </LanguageOptions>
+  </settings>
+</component>
