@@ -5,6 +5,7 @@ from typing import Any
 
 from .backend import BackendError
 from .effects_catalog import EXTENDED_COMMANDS as _EFFECTS
+from .safety_commands import SEMANTIC_OPERATIONS
 from .sound_catalog import EXTENDED_COMMANDS as _SOUNDS
 
 _ALL = ("legacy", "tmcc", "cab-1")
@@ -137,7 +138,8 @@ def resolve_command(scope, address, action, data, snapshot, mode="ramped") -> di
 def list_capabilities() -> dict[str, Any]:
     """Focused implemented catalog plus explicit extension inventory."""
     return {
-        "catalog_version": 2,
+        "catalog_version": 3,
+        "semantic_operations": deepcopy(SEMANTIC_OPERATIONS),
         "commands": deepcopy(list(_COMMANDS.values())),
         "existing_controls": [
             "speed",
@@ -149,7 +151,7 @@ def list_capabilities() -> dict[str, Any]:
             "accessory_aux",
         ],
         "planned_families": [
-            "remaining_driving_boost_brake_relative_labor_direction_stall_reset",
+            "remaining_driving_boost_brake_relative_labor_direction_stall",
             "complete_accessories_routes",
             "lcs_pdi",
             "roster_configuration",
@@ -160,6 +162,9 @@ def list_capabilities() -> dict[str, Any]:
 
 
 def describe_command(command: str) -> dict[str, Any]:
+    for entry in SEMANTIC_OPERATIONS:
+        if command == entry["command"]:
+            return deepcopy(entry)
     if command not in _COMMANDS:
         raise BackendError("Unknown catalog command.")
     result = deepcopy(_COMMANDS[command])

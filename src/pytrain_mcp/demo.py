@@ -86,6 +86,14 @@ class DemoBackend:
             snapshot.get("control") != "legacy" or mode != "ramped"
         ):
             raise BackendError("Ramp dialogue requires Legacy and ramped mode.")
+        if action in ("reset", "native_stop", "emergency_stop", "refueling_sound"):
+            if snapshot.get("control") not in ("legacy", "tmcc", "cab-1"):
+                raise BackendError("Unknown control protocol.")
+            if action == "refueling_sound" and (
+                snapshot.get("control") != "legacy" or snapshot.get("speed") != 0
+            ):
+                raise BackendError("Refuelling sound requires a known stopped Legacy engine/train.")
+            self.events.append({"scope": scope, "tmcc_id": tmcc_id, "action": action, "data": 0})
         if action in {entry["command"] for entry in list_capabilities()["commands"]}:
             descriptor = resolve_command(scope, tmcc_id, action, data, snapshot, mode)
             action = descriptor["command"]
@@ -131,6 +139,24 @@ class DemoBackend:
             "note": "SIMULATED command/event only; timing is recorded, not run in real time.",
             "timing": options,
         }
+
+    async def broadcast(self, operation, protocols, sequence=None):
+        if sequence is None:
+            sequence = "immediate" if operation == "shutdown" else "auto"
+        from .safety_commands import validate_broadcast
+
+        selected = validate_broadcast(operation, protocols, sequence)
+        event = {
+            "operation": operation,
+            "scope": "engine",
+            "tmcc_id": 99,
+            "protocols": selected,
+            "sequence": sequence,
+            "status": "simulated",
+            "note": "Simulated broadcast event only; no hardware outcomes asserted.",
+        }
+        self.events.append(event)
+        return dict(event)
 
     async def list_components(self, scope: Scope) -> list[dict[str, Any]]:
         try:

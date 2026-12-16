@@ -9,7 +9,7 @@ from pytrain_mcp.controls import build_request
 
 def test_catalog_descriptors_are_independent_and_validate_purely():
     catalog = list_capabilities()
-    assert catalog["catalog_version"] == 2
+    assert catalog["catalog_version"] == 3
     assert {"momentum", "train_brake", "startup", "shutdown", "bell", "horn"} <= {
         entry["family"] for entry in catalog["commands"]
     }

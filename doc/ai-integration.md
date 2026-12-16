@@ -330,3 +330,10 @@ GET_INFO/GET_STATUS use the separate read-only query_engine_information tool.
 The README gives exact ID examples, timing/protocol rules, and ramp-dialogue
 behavior. These additions do not implement LCS/PDI/configuration/admin families;
 those remain explicit roadmap packages rather than blanket exclusions.
+
+Semantic reset/emergency/broadcast tools are now available with `--write`.
+Use `describe_command` for reset/native_stop/emergency_stop/broadcast_stop/
+broadcast_shutdown/sound_sequence_control/refueling_sound. Broadcast shutdown is
+immediate by default and does not require a roster99 entry. Train reads include
+ordered consist members and unresolved identity evidence; never silently rewrite
+assigned member addresses or infer fuel refill from a sound submission.

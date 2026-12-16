@@ -390,7 +390,7 @@ CLI families as planned, rather than claiming full CLI coverage.
 
 ## D–G: couplers, sound/dialogue, lighting, and effects
 
-There are 33 MCP tools (15 read/query,18 control) and217 catalog entries. The 193
+There were 33 MCP tools after the D–G milestone (15 read/query, 18 control) and 217 catalog entries. The 193
 new D–G entries include 188 supported control operations, 2 information/status
 queries, and 3 unsupported AUX3 choices. AUX3 option1 is supported; on/off/option2
 are offered by the upstream parser but lack native encoders and are rejected.
@@ -425,3 +425,51 @@ Demo validates these families and records deterministic simulated commands/event
 and control selections. It does not run real-time timers, emit sounds, move
 couplers, or invent device replies. Tests reconcile full selected parser actions,
 aliases/defaults/ranges and native encodings without hardware commands.
+
+## Reset, emergency, broadcasts, and existing consists
+
+The server now exposes 39 tools (15 read/query, 24 control). Catalog version 3
+retains 217 scalar command descriptors and adds seven semantic operation
+descriptors, all available through `list_capabilities` and `describe_command`.
+
+| Tool/option | Behavior |
+|---|---|
+| `reset_engine` | One full native RESET, including PyTrain dependent-command generation and ramp preemption; not factory reset or held refuelling |
+| `stop_engine(kind="zero")` | Existing default: immediate absolute speed zero via SET_SPEED_RPM |
+| `stop_engine(kind="native")` | Distinct Legacy STOP_IMMEDIATE opcode; TMCC native stop is a speed-zero alias |
+| `emergency_stop_engine` | PyCab-style Legacy context dialogue, immediate speed zero, same dialogue after 0.2 seconds; TMCC zero without Legacy dialogue |
+| `stop_all_engines` | Explicit engine-address 99 raw speed-zero broadcasts, mixed Legacy/TMCC by default |
+| `shutdown_all_engines` | Explicit engine-address 99 shutdown, **immediate by default**; optional auto/delayed choices retain protocol validation |
+| `set_sound_sequence_control(enabled=...)` | Direct documented Legacy RailSounds Sequence Control On/Off; no held AUX1 or driving automation |
+| `trigger_refueling_sound` | Native Legacy REFUELLING sound on a known stopped target; no claim of fuel/coal refill |
+
+Broadcast tools bypass an engine-99 roster lookup, preempt known engine/train
+ramp owners and relevant pending requests through upstream APIs, and send no
+TRAIN99, HALT, or layout-power command. Engine-address broadcasts include
+engines assigned to consists; no per-member command fan-out is introduced.
+Mixed protocol selection is explicit and deduplicates CAB-1/TMCC equivalents.
+Results confirm submission, not that every device physically responded.
+
+Full RESET and RESET_ONLY share wire bytes but differ in PyTrain's handling:
+RESET permits the dependency matrix to generate speed/direction/RPM/labor/bell
+packets as appropriate; RESET_ONLY suppresses generated dependents. A wire echo
+can still be decoded as RESET, so RESET_ONLY does not promise unchanged local
+or physical state. The reset tool sends full RESET once. No persistent held-RESET
+API or separate scheduler is added. Existing finite AUX1 timing remains available
+for engine-specific manual gestures. A refuelling sound is not assumed equivalent
+to held RESET/AUX1,0, and no fuel level is invented.
+
+Train reads preserve the condensed `components` map and add ordered
+`consist_members`, head address, programmed member address/record number,
+position/orientation, horn/dialogue masks, TrainLink/accessory flags, and resolved
+engine identity/Bluetooth/protocol evidence. Unknown membership remains `null`,
+known empty membership remains `[]`, and unresolved/record-mismatched members
+remain visible. Resolution never changes a programmed member 37 into 737 merely
+because four-digit addresses are generally preferred. Upstream D4 decoding can
+omit unavailable record references before public train state exposes them; the
+response discloses that limitation rather than inventing omitted members.
+
+These additions are read-only train understanding, not train creation, assignment,
+or programming. Boost and Brake operating support remains deferred for the
+user's further research. Tests use inert buffers and mocked transports; no layout
+commands are sent by the suite.

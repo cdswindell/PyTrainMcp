@@ -423,6 +423,7 @@ class NativeBackend:
                     # A concurrent deletion/replacement can invalidate an
                     # object after get_all returned its live reference.
                     if runtime.store.query(native_scope, address) is state:
+                        self._resolve_consist(runtime, snapshot)
                         by_id[address] = snapshot
             return [by_id[key] for key in sorted(by_id)]
 
@@ -443,6 +444,7 @@ class NativeBackend:
                 or runtime.store.query(native_scope, tmcc_id) is not state
             ):
                 raise BackendError(f"No {scope} with that TMCC ID was found.")
+            self._resolve_consist(runtime, snapshot)
             return snapshot
 
         return await self._read(get)
@@ -481,9 +483,63 @@ class NativeBackend:
             snapshot = self._snapshot(scope, state)
             if snapshot is None or snapshot["tmcc_id"] != tmcc_id:
                 raise BackendError("No component with that exact TMCC ID was found.")
-            request = build_request(scope, tmcc_id, action, data, snapshot, mode=mode)
             self._guard(runtime)
-            request.send(**send_options)
+            if action in ("reset", "native_stop", "emergency_stop"):
+                from .safety_commands import build_native_stop, build_reset
+
+                request = (build_reset if action == "reset" else build_native_stop)(
+                    scope, tmcc_id, snapshot
+                )
+                if action == "emergency_stop":
+                    native_scope = request.scope
+                    from pytrain.protocol.command_req import CommandReq
+                    from pytrain.protocol.multibyte.multibyte_constants import (
+                        TMCC2RailSoundsDialogControl,
+                    )
+                    from pytrain.protocol.tmcc1.tmcc1_constants import TMCC1EngineCommandEnum
+                    from pytrain.protocol.tmcc2.tmcc2_constants import TMCC2EngineCommandEnum
+
+                    enum = (
+                        TMCC2EngineCommandEnum
+                        if snapshot["control"] == "legacy"
+                        else TMCC1EngineCommandEnum
+                    )
+                    request = CommandReq.build(
+                        enum.ABSOLUTE_SPEED, tmcc_id, data=0, scope=native_scope
+                    )
+                    dialog = None
+                    if (
+                        snapshot["control"] == "legacy"
+                        and snapshot.get("engine_type") != "transformer"
+                    ):
+                        dialog = CommandReq.build(
+                            TMCC2RailSoundsDialogControl.EMERGENCY_CONTEXT_DEPENDENT,
+                            tmcc_id,
+                            scope=native_scope,
+                        )
+                    if dialog is not None:
+                        dialog.send()
+                    state.cancel_ramps(
+                        0, reason="MCP emergency stop", hard_stop=True, yield_speed=0
+                    )
+                    request.send()
+                    if dialog is not None:
+                        dialog.send(delay=0.2)
+                else:
+                    state.cancel_ramps(0, reason="MCP " + action, hard_stop=True, yield_speed=0)
+                    request.send()
+            else:
+                if action == "refueling_sound":
+                    if snapshot.get("speed") != 0:
+                        raise BackendError(
+                            "Refuelling sound requires a known stopped engine/train."
+                        )
+                    request = build_request(
+                        scope, tmcc_id, "engine_sound_refuelling", data, snapshot, mode=mode
+                    )
+                else:
+                    request = build_request(scope, tmcc_id, action, data, snapshot, mode=mode)
+                request.send(**send_options)
             return {
                 "scope": scope,
                 "tmcc_id": tmcc_id,
@@ -501,6 +557,100 @@ class NativeBackend:
             }
 
         # Serialize with reads and submit exactly once. Never retry an uncertain command.
+        return await self._read(submit)
+
+    def _resolve_consist(self, runtime: Any, snapshot: dict[str, Any]) -> None:
+        if snapshot.get("scope") != "train":
+            return
+        for member in snapshot.get("consist_members") or ():
+            address = member["tmcc_id"]
+            if not _validate_id("engine", address):
+                member["resolution"] = "missing_address"
+                continue
+            # Consist accessory/TrainLink bits describe ENGINE-addressed members.
+            scope = "engine"
+            native_scope = self._scope(scope)
+            state = runtime.store.query(native_scope, address)
+            identity = self._snapshot(scope, state)
+            if (
+                identity is None
+                or identity["tmcc_id"] != address
+                or runtime.store.query(native_scope, address) is not state
+            ):
+                member["resolution"] = "missing_or_changed_state"
+                continue
+            if member["record_no"] is not None and member["record_no"] != identity.get("record_no"):
+                member["resolution"] = "record_mismatch"
+                continue
+            member["identity"] = {
+                key: identity.get(key)
+                for key in (
+                    "scope",
+                    "tmcc_id",
+                    "record_no",
+                    "road_name",
+                    "road_number",
+                    "is_known",
+                    "bt_id",
+                    "bt_id_status",
+                    "control",
+                    "engine_type",
+                )
+            }
+            member["resolution"] = (
+                "resolved" if identity.get("is_known") is True else "unknown_state"
+            )
+
+    async def broadcast(
+        self, operation: str, protocols: list[str], sequence: str | None = None
+    ) -> dict[str, Any]:
+        if sequence is None:
+            sequence = "immediate" if operation == "shutdown" else "auto"
+        if not self._write_enabled:
+            raise BackendError("Layout control is disabled.")
+        from .safety_commands import validate_broadcast
+
+        selected = validate_broadcast(operation, protocols, sequence)
+
+        def submit(runtime):
+            from pytrain.comm.comm_buffer import CommBuffer
+            from pytrain.protocol.constants import CommandScope
+            from pytrain.protocol.sequence.speed_ramp import RampRegistry
+
+            from .safety_commands import build_broadcast
+
+            requests = build_broadcast(operation, selected, sequence)
+            # Preempt known local/remote owners through the native state API.
+            for scope in ("engine", "train"):
+                for state in runtime.store.get_all(self._scope(scope)):
+                    snapshot = self._snapshot(scope, state)
+                    if snapshot is None:
+                        continue
+                    protocol = (
+                        "tmcc" if snapshot.get("control") == "cab-1" else snapshot.get("control")
+                    )
+                    if len(selected) == 2 or protocol in selected:
+                        state.cancel_ramps(
+                            0, reason="MCP broadcast " + operation, hard_stop=True, yield_speed=0
+                        )
+            if len(selected) == 2:
+                RampRegistry.build().abort_all(
+                    reason="MCP broadcast " + operation, target_speed=0, hard_stop=True
+                )
+                CommBuffer.cancel_delayed_requests(99, scope=CommandScope.ENGINE)
+            self._guard(runtime)
+            for request in requests:
+                request.send()
+            return {
+                "operation": operation,
+                "scope": "engine",
+                "tmcc_id": 99,
+                "protocols": selected,
+                "commands": [r.command.name for r in requests],
+                "status": "submitted",
+                "note": "Engine-address broadcast submitted; physical outcomes unconfirmed.",
+            }
+
         return await self._read(submit)
 
     def _snapshot(self, scope: Scope, state: Any) -> dict[str, Any] | None:
@@ -545,6 +695,9 @@ class NativeBackend:
                 if not state.is_rpm:
                     result["rpm"] = None
                 if scope == "train":
+                    from .consist import describe_members
+
+                    result.update(describe_members(state, known))
                     result["flags"] = _number(raw.get("flags")) if known else None
                     members = raw.get("components")
                     result["components"] = (

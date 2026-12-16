@@ -368,13 +368,17 @@ def create_server(
 
         @control
         async def stop_engine(
-            tmcc_id: ComponentId, scope: Literal["engine", "train"] = "engine"
+            tmcc_id: ComponentId,
+            scope: Literal["engine", "train"] = "engine",
+            kind: Literal["zero", "native"] = "zero",
         ) -> dict[str, Any]:
             """Send immediate speed zero to this engine/train, cancelling its active ramp.
 
+            kind=native uses the distinct Legacy STOP_IMMEDIATE opcode.
+            Default zero preserves existing immediate ABS_SPEED0 behavior.
             Does not confirm physical stopping. For gradual stops, set speed zero.
             """
-            return await submit(scope, tmcc_id, "stop")
+            return await submit(scope, tmcc_id, "native_stop" if kind == "native" else "stop")
 
         @control
         async def set_engine_direction(
@@ -584,6 +588,80 @@ def create_server(
             return await family_command(
                 {"smoke", "smoke_engine", "effects"}, tmcc_id, command, value, scope, timing
             )
+
+        @control
+        async def reset_engine(
+            tmcc_id: ComponentId, scope: Literal["engine", "train"] = "engine"
+        ) -> dict[str, Any]:
+            """Send one full RESET with native dependent commands and ramp preemption.
+
+            This is not factory reset, refuelling, or a held keypress.
+            """
+            return await submit(scope, tmcc_id, "reset")
+
+        @control
+        async def emergency_stop_engine(
+            tmcc_id: ComponentId, scope: Literal["engine", "train"] = "engine"
+        ) -> dict[str, Any]:
+            """PyCab emergency: dialogue, immediate zero, acknowledgment after 0.2 seconds.
+
+            Cancels ramp ownership; TMCC uses immediate zero without Legacy dialogue.
+            Does not send global HALT or change layout power.
+            """
+            return await submit(scope, tmcc_id, "emergency_stop")
+
+        async def submit_broadcast(operation, protocols, sequence):
+            try:
+                return await backend.broadcast(operation, protocols, sequence)
+            except BackendError:
+                raise ToolError(
+                    "Broadcast delivery may be uncertain. Check state before retrying."
+                ) from None
+
+        @control
+        async def stop_all_engines(
+            protocols: list[Literal["legacy", "tmcc", "cab-1"]] = ["legacy", "tmcc"],
+        ) -> dict[str, Any]:
+            """Broadcast engine-address 99 speed zero without a roster entry, TRAIN99, RPM, or HALT.
+
+            Preempts engine/train ramps; engine broadcast includes consist engines.
+            """
+            return await submit_broadcast("stop", protocols, "auto")
+
+        @control
+        async def shutdown_all_engines(
+            protocols: list[Literal["legacy", "tmcc", "cab-1"]] = ["legacy", "tmcc"],
+            sequence: Literal["auto", "delayed", "immediate"] = "immediate",
+        ) -> dict[str, Any]:
+            """Explicit engine-address 99 shutdown, immediate by default for all selected protocols.
+
+            No roster99 lookup, train programming, HALT, or layout power command.
+            """
+            return await submit_broadcast("shutdown", protocols, sequence)
+
+        @control
+        async def set_sound_sequence_control(
+            tmcc_id: ComponentId,
+            enabled: Annotated[bool, Field(strict=True)],
+            scope: Literal["engine", "train"] = "engine",
+        ) -> dict[str, Any]:
+            """Set Legacy RailSounds Sequence Control On/Off directly instead of holding AUX1.
+
+            This controls onboard sound sequencing only, not unattended driving/routes.
+            """
+            return await submit(
+                scope, tmcc_id, "railsounds_sequence_control_" + ("on" if enabled else "off")
+            )
+
+        @control
+        async def trigger_refueling_sound(
+            tmcc_id: ComponentId, scope: Literal["engine", "train"] = "engine"
+        ) -> dict[str, Any]:
+            """Trigger the native Legacy REFUELLING sound on a known stopped target.
+
+            Sound-only: not evidence of fuel/coal refill or equivalence to held RESET/AUX1,0.
+            """
+            return await submit(scope, tmcc_id, "refueling_sound")
 
         @control
         async def set_switch(
