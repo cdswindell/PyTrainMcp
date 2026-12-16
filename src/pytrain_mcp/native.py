@@ -1,4 +1,4 @@
-"""Read-only native PyTrain backend; no MCP, GUI or PyTrainApi dependency."""
+"""Native PyTrain backend with opt-in controls; no MCP, GUI or PyTrainApi dependency."""
 
 from __future__ import annotations
 
@@ -128,6 +128,7 @@ class NativeBackend:
     def __init__(
         self,
         *,
+        write: bool = False,
         server: str | None = None,
         discover: bool = False,
         base: str | None = None,
@@ -155,6 +156,7 @@ class NativeBackend:
             args.extend(("-base", host if port is None else f"{host}:{port}"))
         else:
             args.append("-client")
+        self._write_enabled = write
         self._args = args
         self._startup_timeout = startup_timeout
         self._shutdown_timeout = shutdown_timeout
@@ -338,6 +340,53 @@ class NativeBackend:
 
         return await self._read(get)
 
+    async def execute(
+        self,
+        scope: Scope,
+        tmcc_id: int,
+        action: str,
+        data: int = 0,
+        mode: str = "ramped",
+        timing: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if not self._write_enabled:
+            raise BackendError("Layout control is disabled.")
+        if not _validate_id(scope, tmcc_id):
+            raise BackendError("Invalid component ID.")
+
+        from .timing import validate_timing
+
+        send_options = validate_timing(action, timing)
+
+        def submit(runtime: Any) -> dict[str, Any]:
+            from .controls import build_request
+
+            native_scope = self._scope(scope)
+            state = runtime.store.query(native_scope, tmcc_id)
+            snapshot = self._snapshot(scope, state)
+            if snapshot is None or snapshot["tmcc_id"] != tmcc_id:
+                raise BackendError("No component with that exact TMCC ID was found.")
+            request = build_request(scope, tmcc_id, action, data, snapshot, mode=mode)
+            self._guard(runtime)
+            request.send(**send_options)
+            return {
+                "scope": scope,
+                "tmcc_id": tmcc_id,
+                "action": action,
+                "data": getattr(request, "mcp_target_speed", request.data),
+                **(
+                    {"mode": "immediate" if action == "stop" or mode != "ramped" else "ramped"}
+                    if action in ("speed", "stop") or action.startswith("railroad_")
+                    else {}
+                ),
+                "status": "submitted",
+                "timing": send_options,
+                "note": "Queued through PyTrain; physical execution is not confirmed.",
+            }
+
+        # Serialize with reads and submit exactly once. Never retry an uncertain command.
+        return await self._read(submit)
+
     def _snapshot(self, scope: Scope, state: Any) -> dict[str, Any] | None:
         if state is None:
             return None
@@ -363,6 +412,12 @@ class NativeBackend:
                 "is_known": known,
             }
             if scope in ("engine", "train"):
+                from .identity import bluetooth_fields
+
+                bt_fields = {
+                    key: getattr(state, key) for key in ("bt_int", "bt_id") if hasattr(state, key)
+                }
+                result.update(bluetooth_fields(**bt_fields, known=known))
                 for key in _MOTIVE_NUMBERS:
                     result[key] = _number(raw.get(key), unknown_255=True) if known else None
                 for key in _MOTIVE_LABELS:

@@ -1,8 +1,8 @@
 # Connect PyTrainMcp to an AI assistant
 
-PyTrainMcp 0.1 is a **read-only, local stdio MCP server**. It exposes your
-PyTrain roster and reported component states; it does not send throttle, switch,
-route or other layout-control commands. An MCP host launches the server as a
+PyTrainMcp 0.1 is a **local stdio MCP server**. It exposes roster and state
+queries by default. Add `--write` to enable the controls documented in
+[the README](../README.md#enable-layout-controls). An MCP host launches the server as a
 subprocess and communicates through standard input/output. No HTTP listener,
 API key, language model or speech recognition is built into PyTrainMcp.
 
@@ -253,7 +253,7 @@ the public internet just to access MCP.
 ## 6. Steam Deck voice support and OpenAI Realtime (future client)
 
 The first version of PyTrainMcp supplies tools rather than a microphone or
-voice application. It can be the same read-only tool provider for a future
+voice application. It can be the same tool provider for a future
 Steam Deck or iPhone voice client. One design keeps a local client-side MCP
 connection to PyTrainMcp:
 
@@ -296,7 +296,7 @@ that issues appropriate short-lived client credentials.
 The proposed voice client is not implemented yet. When developed, it should
 process speech asynchronously, preserve manual input and emergency-stop
 controls, and never interpret an AI response as proof of successful physical
-movement. No motion-control functions are exposed in the current release.
+movement. Motion-control functions require the explicit `--write` launch option.
 
 ---
 
@@ -304,3 +304,7 @@ Host configuration and OpenAI integration documentation checked on
 2026-12-15. The standalone MCP tests are independent of any AI host; actual
 third-party host connections, Secure MCP Tunnel and live layout operation
 require their own system testing.
+
+Capability discovery now includes `list_capabilities`, `describe_command`, and
+`resolve_engine`, with explicit Bluetooth identity evidence and ambiguity.
+See the README for focused momentum/brake/lifecycle/bell/horn controls and timing.

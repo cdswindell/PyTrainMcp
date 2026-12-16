@@ -43,7 +43,15 @@ _DEMO: dict[Scope, list[dict[str, Any]]] = {
             "direction": None,
         },
     ],
-    "train": [{"tmcc_id": 1, "scope": "train", "road_name": "Demo Passenger", "speed": 0}],
+    "train": [
+        {
+            "tmcc_id": 1,
+            "scope": "train",
+            "road_name": "Demo Passenger",
+            "speed": 0,
+            "control": "legacy",
+        }
+    ],
     "switch": [{"tmcc_id": 1, "scope": "switch", "road_name": "Station turnout", "state": "thru"}],
     "route": [{"tmcc_id": 2, "scope": "route", "road_name": "Station approach", "active": False}],
     "accessory": [{"tmcc_id": 3, "scope": "accessory", "road_name": "Station lights"}],
@@ -54,9 +62,70 @@ _DEMO: dict[Scope, list[dict[str, Any]]] = {
 class DemoBackend:
     """Provide independent snapshots with no network or train-control access."""
 
+    def __init__(self):
+        self._rows = deepcopy(_DEMO)
+        self.events = []
+
+    async def execute(
+        self,
+        scope: Scope,
+        tmcc_id: int,
+        action: str,
+        data: int = 0,
+        mode: str = "ramped",
+        timing: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if mode not in ("ramped", "absolute", "immediate"):
+            raise BackendError("Unknown speed mode.")
+        from .catalog import list_capabilities, resolve_command
+        from .timing import validate_timing
+
+        options = validate_timing(action, timing)
+        snapshot = await self.get_component(scope, tmcc_id)
+        if action in {entry["command"] for entry in list_capabilities()["commands"]}:
+            descriptor = resolve_command(scope, tmcc_id, action, data, snapshot, mode)
+            action = descriptor["command"]
+            row = next(row for row in self._rows[scope] if row["tmcc_id"] == tmcc_id)
+            if not options.get("delay"):
+                if action == "momentum":
+                    row["momentum"] = data
+                elif action.startswith("momentum_"):
+                    row["momentum_preset"] = action.removeprefix("momentum_")
+                    row["momentum"] = None
+                elif action == "train_brake":
+                    row["train_brake"] = data
+                elif action.startswith("startup_") or action.startswith("shutdown_"):
+                    row["started"] = action.startswith("startup_")
+                elif action in ("bell_on", "bell_off"):
+                    row["bell"] = action == "bell_on"
+            self.events.append(
+                {
+                    "scope": scope,
+                    "tmcc_id": tmcc_id,
+                    "action": action,
+                    "data": data,
+                    "timing": options,
+                }
+            )
+        return {
+            "scope": scope,
+            "tmcc_id": tmcc_id,
+            "action": action,
+            "data": data,
+            **(
+                {"mode": "immediate" if action == "stop" or mode != "ramped" else "ramped"}
+                if action in ("speed", "stop") or action.startswith("railroad_")
+                else {}
+            ),
+            "status": "simulated",
+            "simulated": True,
+            "note": "SIMULATED command/event only; timing is recorded, not run in real time.",
+            "timing": options,
+        }
+
     async def list_components(self, scope: Scope) -> list[dict[str, Any]]:
         try:
-            return [dict(component, simulated=True) for component in deepcopy(_DEMO[scope])]
+            return [dict(component, simulated=True) for component in deepcopy(self._rows[scope])]
         except KeyError:
             raise BackendError("Unsupported component scope.") from None
 

@@ -28,7 +28,7 @@ def _timeout(value: str) -> float:
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="pytrain-mcp",
-        description="Read-only Model Context Protocol server for PyTrain (stdio transport).",
+        description="Model Context Protocol server for PyTrain (stdio transport).",
     )
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--demo", action="store_true", help="Use a fictional, offline layout.")
@@ -52,6 +52,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         metavar="SECONDS",
         help="Maximum wait for PyTrain startup and initial synchronization (default: 30).",
     )
+    parser.add_argument("--write", action="store_true", help="Enable layout control tools.")
     try:
         installed_version = version("pytrain-mcp")
     except PackageNotFoundError:
@@ -62,7 +63,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 async def _serve(args: argparse.Namespace) -> None:
     if args.demo:
-        await create_server(DemoBackend(), demo=True).run_stdio_async()
+        await create_server(DemoBackend(), demo=True, write=args.write).run_stdio_async()
         return
 
     # The optional PyTrain library is not imported in demo mode.
@@ -74,6 +75,7 @@ async def _serve(args: argparse.Namespace) -> None:
             discover=args.discover,
             base=args.base,
             startup_timeout=args.startup_timeout,
+            write=args.write,
         )
     except ValueError as exc:
         raise BackendError(str(exc)) from None
@@ -93,7 +95,7 @@ async def _serve(args: argparse.Namespace) -> None:
                 sys.stdout.flush()
 
     try:
-        await create_server(backend, lifespan=lifespan).run_stdio_async()
+        await create_server(backend, lifespan=lifespan, write=args.write).run_stdio_async()
     finally:
         # This is a dedicated MCP subprocess, not a reusable application
         # lifecycle. Keep background output off the wire during process exit,

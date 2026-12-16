@@ -1,4 +1,4 @@
-"""Read-only backend contract, isolated from MCP transport concerns."""
+"""Backend contract, isolated from MCP transport concerns."""
 
 from __future__ import annotations
 
@@ -12,6 +12,16 @@ class BackendError(RuntimeError):
 
 
 class Backend(Protocol):
+    async def execute(
+        self,
+        scope: Scope,
+        tmcc_id: int,
+        action: str,
+        data: int = 0,
+        mode: str = "ramped",
+        timing: dict[str, Any] | None = None,
+    ) -> dict[str, Any]: ...
+
     async def list_components(self, scope: Scope) -> list[dict[str, Any]]: ...
 
     async def get_component(self, scope: Scope, tmcc_id: int) -> dict[str, Any]: ...
