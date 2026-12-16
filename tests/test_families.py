@@ -9,16 +9,20 @@ from pytrain_mcp.controls import build_request
 
 def test_catalog_descriptors_are_independent_and_validate_purely():
     catalog = list_capabilities()
-    assert catalog["catalog_version"] == 1
-    assert {entry["family"] for entry in catalog["commands"]} == {
-        "momentum",
-        "train_brake",
-        "startup",
-        "shutdown",
-        "bell",
-        "horn",
+    assert catalog["catalog_version"] == 2
+    assert {"momentum", "train_brake", "startup", "shutdown", "bell", "horn"} <= {
+        entry["family"] for entry in catalog["commands"]
     }
     for entry in catalog["commands"]:
+        if entry["family"] not in {
+            "momentum",
+            "train_brake",
+            "startup",
+            "shutdown",
+            "bell",
+            "horn",
+        }:
+            continue
         name = entry["command"]
         assert entry["source"] and entry["parameter"] and entry["scopes"]
         for protocol in ("legacy", "tmcc", "cab-1"):
@@ -46,6 +50,15 @@ def test_every_focused_command_encodes_all_supported_protocols_scopes_addresses(
     monkeypatch.setattr(ComponentStateStore, "get_state", lambda *a, **k: None)
 
     for entry in list_capabilities()["commands"]:
+        if entry["family"] not in {
+            "momentum",
+            "train_brake",
+            "startup",
+            "shutdown",
+            "bell",
+            "horn",
+        }:
+            continue
         for protocol in entry["protocols"]:
             for scope, native_scope in (
                 ("engine", CommandScope.ENGINE),

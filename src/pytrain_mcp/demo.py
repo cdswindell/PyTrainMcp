@@ -82,11 +82,20 @@ class DemoBackend:
 
         options = validate_timing(action, timing)
         snapshot = await self.get_component(scope, tmcc_id)
+        if (action == "speed_dialogue" or action.startswith("railroad_dialogue_")) and (
+            snapshot.get("control") != "legacy" or mode != "ramped"
+        ):
+            raise BackendError("Ramp dialogue requires Legacy and ramped mode.")
         if action in {entry["command"] for entry in list_capabilities()["commands"]}:
             descriptor = resolve_command(scope, tmcc_id, action, data, snapshot, mode)
             action = descriptor["command"]
             row = next(row for row in self._rows[scope] if row["tmcc_id"] == tmcc_id)
             if not options.get("delay"):
+                if not descriptor.get("read_only"):
+                    row.setdefault("simulated_controls", {})[descriptor["family"]] = {
+                        "command": action,
+                        "data": data,
+                    }
                 if action == "momentum":
                     row["momentum"] = data
                 elif action.startswith("momentum_"):

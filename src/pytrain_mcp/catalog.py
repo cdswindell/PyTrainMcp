@@ -4,6 +4,8 @@ from copy import deepcopy
 from typing import Any
 
 from .backend import BackendError
+from .effects_catalog import EXTENDED_COMMANDS as _EFFECTS
+from .sound_catalog import EXTENDED_COMMANDS as _SOUNDS
 
 _ALL = ("legacy", "tmcc", "cab-1")
 _COMMANDS: dict[str, dict[str, Any]] = {}
@@ -86,6 +88,30 @@ for _action, _entry in _COMMANDS.items():
     _entry["fixed_sequence_timing"] = _entry["enum_family"] == "sequence"
 
 
+# Static pure manifests keep offline discovery independent of native dependencies.
+
+for _entry in [*_EFFECTS, *_SOUNDS]:
+    if _entry["command"] in _COMMANDS:
+        raise RuntimeError("Duplicate semantic command ID.")
+    _COMMANDS[_entry["command"]] = deepcopy(_entry)
+
+
+def native_enum(entry: dict[str, Any], protocol: str):
+    """Resolve only enum types registered in the static trusted manifest."""
+    from pytrain.protocol.multibyte import multibyte_constants
+    from pytrain.protocol.sequence.sequence_constants import SequenceCommandEnum
+    from pytrain.protocol.tmcc1.tmcc1_constants import TMCC1EngineCommandEnum
+    from pytrain.protocol.tmcc2.tmcc2_constants import TMCC2EngineCommandEnum
+
+    variant = entry.get("native_variants", {}).get(protocol, entry)
+    family = variant["enum_family"]
+    if family == "engine":
+        return TMCC2EngineCommandEnum if protocol == "legacy" else TMCC1EngineCommandEnum
+    if family == "sequence":
+        return SequenceCommandEnum
+    return getattr(multibyte_constants, family)
+
+
 def resolve_command(scope, address, action, data, snapshot, mode="ramped") -> dict[str, Any]:
     """Validate focused command families without importing the optional native library."""
     if action not in _COMMANDS:
@@ -93,7 +119,7 @@ def resolve_command(scope, address, action, data, snapshot, mode="ramped") -> di
     if scope not in ("engine", "train") or type(address) is not int or not 1 <= address <= 9999:
         raise BackendError("Invalid control scope or TMCC ID.")
     protocol = snapshot.get("control")
-    if action.endswith("_auto"):
+    if action in ("startup_auto", "shutdown_auto"):
         action = action.removesuffix("_auto") + (
             "_delayed" if protocol == "legacy" else "_immediate"
         )
@@ -111,7 +137,7 @@ def resolve_command(scope, address, action, data, snapshot, mode="ramped") -> di
 def list_capabilities() -> dict[str, Any]:
     """Focused implemented catalog plus explicit extension inventory."""
     return {
-        "catalog_version": 1,
+        "catalog_version": 2,
         "commands": deepcopy(list(_COMMANDS.values())),
         "existing_controls": [
             "speed",
@@ -123,11 +149,7 @@ def list_capabilities() -> dict[str, Any]:
             "accessory_aux",
         ],
         "planned_families": [
-            "remaining_driving_boost_brake_relative_labor_rpm_direction_stall_reset",
-            "couplers_aux_numeric",
-            "sounds_dialogue",
-            "lighting",
-            "effects",
+            "remaining_driving_boost_brake_relative_labor_direction_stall_reset",
             "complete_accessories_routes",
             "lcs_pdi",
             "roster_configuration",
@@ -143,24 +165,19 @@ def describe_command(command: str) -> dict[str, Any]:
     result = deepcopy(_COMMANDS[command])
     # Native metadata supplements the manifest when installed; demo stays dependency-free.
     try:
-        from pytrain.protocol.sequence.sequence_constants import SequenceCommandEnum
-        from pytrain.protocol.tmcc1.tmcc1_constants import TMCC1EngineCommandEnum
-        from pytrain.protocol.tmcc2.tmcc2_constants import TMCC2EngineCommandEnum
+        __import__("pytrain.protocol.command_req")
     except ImportError:
         return result
     metadata = {}
     for protocol in result["protocols"]:
-        if command.endswith("_auto"):
+        if command in ("startup_auto", "shutdown_auto"):
             member = result["enum_member"].removesuffix("_AUTO") + (
                 "_DELAYED" if protocol == "legacy" else "_IMMEDIATE"
             )
         else:
             member = result["enum_member"]
-        enum = (
-            SequenceCommandEnum
-            if result["enum_family"] == "sequence"
-            else (TMCC2EngineCommandEnum if protocol == "legacy" else TMCC1EngineCommandEnum)
-        )
+        enum = native_enum(result, protocol)
+        member = result.get("native_variants", {}).get(protocol, {}).get("enum_member", member)
         definition = enum[member].value
         metadata[protocol] = {
             "enum_member": member,

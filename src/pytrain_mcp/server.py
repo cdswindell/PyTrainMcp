@@ -11,7 +11,27 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from .backend import Backend, BackendError, Scope
+from .catalog import list_capabilities as _catalog_manifest
 from .timing import CommandTiming
+
+
+def _family_choices(families):
+    return Literal.__getitem__(
+        tuple(
+            entry["command"]
+            for entry in _catalog_manifest()["commands"]
+            if entry["family"] in families
+            and entry.get("coverage") == "implemented"
+            and not entry.get("read_only")
+        )
+    )
+
+
+FunctionCommand = _family_choices({"coupler", "aux", "numeric"})
+SoundCommand = _family_choices({"engine_sound", "volume", "railsounds"})
+DialogueCommand = _family_choices({"dialogue"})
+LightingCommand = _family_choices({"lighting"})
+EffectCommand = _family_choices({"smoke", "smoke_engine", "effects"})
 
 # Scope-specific limits (including block IDs) are enforced by the backend.
 ComponentId = Annotated[int, Field(strict=True, ge=1, le=9999)]
@@ -220,11 +240,21 @@ def create_server(
         )
 
     @read_only
-    async def list_capabilities() -> dict[str, Any]:
+    async def list_capabilities(
+        family: SearchQuery | None = None,
+        summary: Annotated[bool, Field(strict=True)] = False,
+    ) -> dict[str, Any]:
         """List implemented command metadata and planned CLI families; no commands sent."""
         from .catalog import list_capabilities as catalog_list
 
         result = catalog_list()
+        all_commands = result["commands"]
+        result["families"] = sorted({entry["family"] for entry in all_commands})
+        if family is not None:
+            result["commands"] = [entry for entry in all_commands if entry["family"] == family]
+        result["command_count"] = len(result["commands"])
+        if summary:
+            result.pop("commands")
         return {"write_enabled": write, "catalog": result}
 
     @read_only
@@ -251,6 +281,18 @@ def create_server(
 
         roster = await fetch_list(scope)
         return resolve_identity(roster.components, query=query, tmcc_id=tmcc_id, scope=scope)
+
+    @read_only
+    async def query_engine_information(
+        tmcc_id: ComponentId,
+        query: Literal["info", "status"],
+        scope: Literal["engine", "train"] = "engine",
+    ) -> dict[str, Any]:
+        """Submit a native engine volume-info/status query; physical response is asynchronous."""
+        try:
+            return await backend.execute(scope, tmcc_id, "volume_get_" + query)
+        except BackendError:
+            raise ToolError("Could not submit the engine information query.") from None
 
     if write:
         control = server.tool(
@@ -289,11 +331,14 @@ def create_server(
             speed: Annotated[int, Field(strict=True, ge=0, le=199)],
             scope: Literal["engine", "train"] = "engine",
             mode: Literal["ramped", "absolute", "immediate"] = "ramped",
+            dialogue: Annotated[bool, Field(strict=True)] = False,
         ) -> dict[str, Any]:
             """Set ramped engine/train speed steps; immediate/absolute bypass ramping.
 
             Ranges: Legacy 0–199, TMCC/CAB-1 0–31. Uses exact TMCC ID."""
-            return await submit(scope, tmcc_id, "speed", speed, mode=mode)
+            return await submit(
+                scope, tmcc_id, "speed_dialogue" if dialogue else "speed", speed, mode=mode
+            )
 
         @control
         async def stop_engine(
@@ -364,13 +409,19 @@ def create_server(
             ],
             scope: Literal["engine", "train"] = "engine",
             mode: Literal["ramped", "absolute", "immediate"] = "ramped",
+            dialogue: Annotated[bool, Field(strict=True)] = False,
         ) -> dict[str, Any]:
             """Set a ramped named railroad speed using PyTrain's protocol-specific speed tables.
 
             Mode immediate/absolute bypasses ramping. Names select speed steps,
             not measured scale mph. Honors speed limits.
             """
-            return await submit(scope, tmcc_id, "railroad_" + speed, mode=mode)
+            return await submit(
+                scope,
+                tmcc_id,
+                ("railroad_dialogue_" if dialogue else "railroad_") + speed,
+                mode=mode,
+            )
 
         @control
         async def start_engine(
@@ -415,6 +466,98 @@ def create_server(
         ) -> dict[str, Any]:
             """Set Legacy train brake level 0–7 for an engine or train address."""
             return await submit(scope, tmcc_id, "train_brake", level)
+
+        async def family_command(families, tmcc_id, command, value, scope, timing):
+            from .catalog import list_capabilities
+
+            entries = {entry["command"]: entry for entry in list_capabilities()["commands"]}
+            entry = entries.get(command)
+            if entry is None or entry["family"] not in families or entry.get("read_only"):
+                raise ToolError("Unsupported command for this tool; inspect list_capabilities.")
+            data = (
+                value
+                if value is not None
+                else entry.get(
+                    "default", entry["parameter"].get("default", entry["parameter"]["minimum"])
+                )
+            )
+            return await submit(scope, tmcc_id, command, data, timing=timing)
+
+        @control
+        async def control_engine_function(
+            tmcc_id: ComponentId,
+            command: FunctionCommand,
+            value: Annotated[int, Field(strict=True, ge=0, le=255)] | None = None,
+            scope: Literal["engine", "train"] = "engine",
+            timing: CommandTiming | None = None,
+        ) -> dict[str, Any]:
+            """Operate physical couplers, AUX1/2/3, or numeric keys using catalog command IDs.
+
+            Use list_capabilities for exact commands, defaults, and protocol support.
+            """
+            return await family_command(
+                {"coupler", "aux", "numeric"}, tmcc_id, command, value, scope, timing
+            )
+
+        @control
+        async def control_engine_sound(
+            tmcc_id: ComponentId,
+            command: SoundCommand,
+            value: Annotated[int, Field(strict=True, ge=0, le=255)] | None = None,
+            scope: Literal["engine", "train"] = "engine",
+            timing: CommandTiming | None = None,
+        ) -> dict[str, Any]:
+            """Engine sounds, RailSounds effects, and volumes by catalog ID; excludes dialogue.
+
+            Coupler sounds do not operate physical couplers. Query info/status through
+            query_engine_information. Consult describe_command for parameter ranges.
+            """
+            return await family_command(
+                {"engine_sound", "volume", "railsounds"}, tmcc_id, command, value, scope, timing
+            )
+
+        @control
+        async def trigger_engine_dialogue(
+            tmcc_id: ComponentId,
+            command: DialogueCommand,
+            scope: Literal["engine", "train"] = "engine",
+            timing: CommandTiming | None = None,
+        ) -> dict[str, Any]:
+            """Trigger Legacy engineer/tower/conductor/sequence dialogue by catalog ID.
+
+            Startup/shutdown/speed dialogue speaks announcements; it does not operate
+            the corresponding lifecycle or throttle control.
+            """
+            return await family_command({"dialogue"}, tmcc_id, command, None, scope, timing)
+
+        @control
+        async def set_engine_lighting(
+            tmcc_id: ComponentId,
+            command: LightingCommand,
+            scope: Literal["engine", "train"] = "engine",
+            timing: CommandTiming | None = None,
+        ) -> dict[str, Any]:
+            """Set Legacy cab/car/ditch/marker/ground/hazard/Mars/Rule17/strobe/work lighting.
+
+            Catalog IDs select exact on/off/auto/toggle/pulse/flash variants.
+            """
+            return await family_command({"lighting"}, tmcc_id, command, None, scope, timing)
+
+        @control
+        async def control_engine_effect(
+            tmcc_id: ComponentId,
+            command: EffectCommand,
+            value: Annotated[int, Field(strict=True, ge=0, le=255)] | None = None,
+            scope: Literal["engine", "train"] = "engine",
+            timing: CommandTiming | None = None,
+        ) -> dict[str, Any]:
+            """Smoke, coal, pantographs, stock-car scenes/options, and subway doors.
+
+            Consult catalog for exact protocol-specific command IDs and scene values.
+            """
+            return await family_command(
+                {"smoke", "smoke_engine", "effects"}, tmcc_id, command, value, scope, timing
+            )
 
         @control
         async def set_switch(

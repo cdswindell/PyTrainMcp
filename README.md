@@ -109,7 +109,8 @@ voice integration. **No changes to PyCab are needed or made by this project.**
 | `get_component_state` | `scope`, `tmcc_id` | Exact ID by component scope (block ID for blocks) |
 | `get_layout_status` | None | Per-scope counts and engine/train reported speed summary |
 
-All tools return structured output and advertise their read-only behavior.
+Roster/query tools return structured output and advertise read-only behavior.
+Control tools are separately annotated and enabled with `--write`.
 Engine IDs and road numbers are distinct: search by name/road number first, and
 use the returned TMCC identifier to retrieve precise state.
 
@@ -191,13 +192,12 @@ These parsers and enum/PDI definitions should guide typed MCP coverage.
 The CLI also includes record, cache, raw PDI, and administration operations;
 these are not exposed through arbitrary CLI execution by the current MCP tools. The next
 coverage expansion should use those definitions and the PDI command definitions
-for LCS modules, including their parameter ranges and protocol support. Dialogue,
-lighting, smoke, other engine/train features, and PDI/LCS writes are not yet
-exposed by this initial control set.
+for LCS modules, including their parameter ranges and protocol support. Remaining driving features and PDI/LCS writes are still planned.
+Sound/dialogue/lighting/smoke/effects coverage is described below.
 
 ## AI integration
 
-See [AI integration](docs/ai-integration.md) for connecting a local MCP host,
+See [AI integration](doc/ai-integration.md) for connecting a local MCP host,
 testing tools directly, and the path to a voice-enabled client. Start with
 `--demo` before changing its configuration to a live native connection.
 
@@ -220,8 +220,8 @@ The default test suite uses simulated or fake PyTrain runtimes, never sends
 commands to physical equipment, and exercises the real MCP protocol. GitHub
 Actions tests Python 3.11, 3.12, 3.13, and 3.14.
 
-* [Architecture](docs/architecture.md)
-* [Roadmap](docs/roadmap.md)
+* [Architecture](doc/architecture.md)
+* [Roadmap](doc/roadmap.md)
 
 License: LGPL-3.0-only, consistent with PyTrain. See [LICENSE](LICENSE) and
 [COPYING](COPYING).
@@ -271,5 +271,44 @@ simulated momentum/brake/lifecycle/bell state where observable, and record
 command events. Timing is recorded rather than elapsed in real time; delayed
 commands are not immediately applied. Other preexisting demo controls retain
 acknowledgement-only behavior. No demo operation sends a hardware command.
-The catalog lists remaining B controls (boost/brake/labor/RPM/etc.) and other
+The catalog lists remaining B controls (boost/brake/labor/etc.) and other
 CLI families as planned, rather than claiming full CLI coverage.
+
+
+## D–G: couplers, sound/dialogue, lighting, and effects
+
+There are 33 MCP tools (15 read/query,18 control) and217 catalog entries. The 193
+new D–G entries include 188 supported control operations, 2 information/status
+queries, and 3 unsupported AUX3 choices. AUX3 option1 is supported; on/off/option2
+are offered by the upstream parser but lack native encoders and are rejected.
+
+Use `list_capabilities(summary=true)` for families/counts, then
+`list_capabilities(family="lighting")` or `describe_command(action="lighting_cab_auto")`
+for exact command IDs, aliases, defaults, ranges and protocol support. Family
+controls expose those IDs as typed choices and keep exact TMCC ID/scope handling.
+
+| Tool | Coverage/example command |
+|---|---|
+| `control_engine_function` | Physical couplers, AUX1/2/3, numeric: `coupler_front_coupler`, `aux_aux1_option_one`, `numeric_numeric`(default 7) |
+| `control_engine_sound` | Engine sound/volume and RailSounds effects: `volume_blend_direct`, `railsounds_wheel_slip` |
+| `trigger_engine_dialogue` | Engineer/tower/conductor/sequence: `dialogue_engineer_all_clear` |
+| `set_engine_lighting` | Every lighting.py variant: `lighting_cab_auto`, `lighting_ditch_on` |
+| `control_engine_effect` | Smoke, coal, pantographs, stock car scenes/options, subway doors: `effects_stock_fred_on` |
+| `query_engine_information` | Read-only `query="info"` or `"status"`; device response is asynchronous |
+
+All control tools accept `scope="engine"` or `"train"`; parameterized commands
+accept `value` with parser defaults/ranges. Volume BLEND_DIRECT deliberately uses
+CLI 0–7 even though its native encoder supports0–15. Multibyte effects/lighting/
+dialogue require Legacy. Smoke uses different TMCC/Legacy command definitions;
+consult catalog rather than assuming universal on/off support. Existing timing
+objects work where descriptors permit them; fixed sequences retain their timing.
+
+For numeric or railroad speed controls, `dialogue=true` requests the canonical
+Legacy momentum-aware ramp-with-dialogue sequence. Default is false. Immediate/
+absolute mode and TMCC/CAB-1 reject that option. Announcements alone do not start,
+stop, or move an engine. Coupler impact sounds do not open physical couplers.
+
+Demo validates these families and records deterministic simulated commands/events
+and control selections. It does not run real-time timers, emit sounds, move
+couplers, or invent device replies. Tests reconcile full selected parser actions,
+aliases/defaults/ranges and native encodings without hardware commands.

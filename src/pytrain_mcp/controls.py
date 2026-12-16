@@ -3,7 +3,7 @@
 from typing import Any
 
 from .backend import BackendError, Scope
-from .catalog import list_capabilities, resolve_command
+from .catalog import list_capabilities, native_enum, resolve_command
 
 
 def build_request(
@@ -35,6 +35,15 @@ def build_request(
         9999 if scope in ("engine", "train") else 99
     ):
         raise BackendError("Invalid component ID.")
+    dialogue = action == "speed_dialogue" or action.startswith("railroad_dialogue_")
+    if dialogue:
+        if snapshot.get("control") != "legacy" or mode != "ramped":
+            raise BackendError("Ramp dialogue requires Legacy and ramped mode.")
+        action = (
+            "speed"
+            if action == "speed_dialogue"
+            else action.replace("railroad_dialogue_", "railroad_", 1)
+        )
     catalog_actions = {entry["command"] for entry in list_capabilities()["commands"]}
     if type(data) is not int or (action != "speed" and action not in catalog_actions and data != 0):
         raise BackendError("Invalid command data.")
@@ -48,16 +57,20 @@ def build_request(
         enum = TMCC2EngineCommandEnum if legacy else TMCC1EngineCommandEnum
         if action in catalog_actions:
             from pytrain.protocol.constants import CommandScope
-            from pytrain.protocol.sequence.sequence_constants import SequenceCommandEnum
 
             descriptor = resolve_command(scope, address, action, data, snapshot, mode)
-            selected = SequenceCommandEnum if descriptor["enum_family"] == "sequence" else enum
-            command = selected[descriptor["enum_member"]]
+            selected = native_enum(descriptor, protocol)
+            member = (
+                descriptor.get("native_variants", {})
+                .get(protocol, {})
+                .get("enum_member", descriptor["enum_member"])
+            )
+            command = selected[member]
             # Actual native definitions remain authoritative; reject version mismatches.
             parameter = descriptor["parameter"]
             if command.value.is_data and (
-                command.value.data_min != parameter["minimum"]
-                or command.value.data_max != parameter["maximum"]
+                command.value.data_min > parameter["minimum"]
+                or command.value.data_max < parameter["maximum"]
             ):
                 raise BackendError("Installed PyTrain command parameter definitions changed.")
             return CommandReq.build(
@@ -129,7 +142,13 @@ def build_request(
 
         ramped = mode == "ramped" and action != "stop"
         command = (
-            SequenceCommandEnum.RAMP_SPEED_SEQ if ramped else SequenceCommandEnum.SET_SPEED_RPM
+            (
+                SequenceCommandEnum.RAMP_SPEED_DIALOG_SEQ
+                if dialogue
+                else SequenceCommandEnum.RAMP_SPEED_SEQ
+            )
+            if ramped
+            else SequenceCommandEnum.SET_SPEED_RPM
         )
         request = CommandReq.build(command, address, data=data, scope=native_scope)
         if ramped and not request.is_ramp:

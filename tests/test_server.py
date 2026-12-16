@@ -86,6 +86,7 @@ def test_tool_discovery_lists_only_read_only_operations():
             "list_capabilities",
             "describe_command",
             "resolve_engine",
+            "query_engine_information",
         }
         for tool in tools.values():
             assert tool.description

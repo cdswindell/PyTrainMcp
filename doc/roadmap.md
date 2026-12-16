@@ -1,0 +1,48 @@
+# PyTrain MCP implementation roadmap
+
+The goal is complete CLI coverage using PyTrain's parsers, enums, request classes,
+and PDI definitions. Package identifiers are independently prioritizable work
+areas, not an imposed order. Implemented means software-tested support; it does
+not assert every locomotive or device has been physically tested.
+
+| Package | Status |
+|---|---|
+| A — catalog/target identity/shared dispatch | Implemented foundation, versioned catalog, help, exact-ID/BT evidence and conservative 4D resolution |
+| B — driving/lifecycle | Implemented speed/ramp/immediate, direction, stop, momentum, train brake, startup/shutdown; remaining boost/brake/relative/labor/stall/reset work planned; sound RPM setting is available in E |
+| C — bells/horns | Implemented supported variants, canonical tone/crossing sequences, timing |
+| D — couplers/AUX/numeric | Implemented all native-supported CLI choices; AUX3 on/off/option2 explicitly unsupported because upstream enums provide no commands |
+| E — sound/volume/dialogue | Implemented EngineCli sound/volume, dialogs.py, sounds.py, information/status queries, Legacy ramp-with-dialogue |
+| F — lighting | Implemented all lighting.py actions and aliases |
+| G — smoke/effects | Implemented all effects.py and EngineCli smoke actions, scenes and dynamic toggles |
+| H/I — complete switch/route/accessory coverage | Existing switch positioning/route firing/accessory AUX subset; programming, editing and complete coverage planned |
+| J — LCS/PDI | Planned typed module controls, queries/configuration and device-specific commands |
+| K — programming, records and train configuration | Planned address/record programming, train composition and persistent configuration adapters |
+| L — timing, sequences and cancellation | Native send timing and fixed sequences implemented; broader operation tracking/cancellation remains planned |
+| M — queries and diagnostics | Current roster/state/catalog/identity and information/status query tools implemented; validation/export/cache/resync coverage remains planned |
+| N — runtime administration and advanced operations | Planned explicit runtime/node maintenance, raw protocol and restart/update/shutdown adapters |
+| O — deployment and UI | Future service/install/Raspberry Pi configuration and GUI-launcher coverage, distinct from train commands |
+
+The catalog reports implemented, unsupported, and remaining planned families.
+Full CLI parity is not complete. Parameter/protocol restrictions are derived
+from actual native definitions and parser rules; a parser offering a spelling
+does not prove the target protocol has an encoder. CLI BLEND_DIRECT 0–7 remains
+narrower than native 0–15 deliberately.
+
+Next priorities are selected by the user. No blanket exclusion removes PDI,
+configuration, or administration from the eventual goal; those areas need
+explicit adapters and scope-specific validation rather than arbitrary shell
+or CLI text execution.
+
+Keep existing upstream ramp ownership, momentum, retargeting, speed limits,
+RPM/labor arbitration and immediate cancellation. Preserve exact requested
+addresses and never merge engines solely by road name/number. Bluetooth IDs
+provide corroborating evidence rather than guaranteed global identity.
+
+Verification uses parser-to-manifest coverage, enum/request encoding across
+protocols/scopes/2D/4D addresses, MCP schemas, simulation, transport mocks,
+timeouts and lifecycle tests. Live layout commands require explicit user
+instructions; automated tests send no physical commands. Submitted requests
+remain distinct from observed or physically confirmed effects.
+
+Voice clients and authenticated remote transport remain future integration topics
+that can reuse the shared schemas and command facade.

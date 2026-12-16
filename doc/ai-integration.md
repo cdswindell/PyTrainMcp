@@ -273,7 +273,7 @@ and remote MCP tools, where the API calls that server itself. For a private
 layout, a **local function-tool bridge** is a good starting point:
 
 1. Launch PyTrainMcp using the SDK client and discover its tools.
-2. Select only the allowed read-only tools and register their names,
+2. Select the tools allowed for the client profile and register their names,
    descriptions and input JSON schemas as Realtime function definitions.
 3. Receive completed function-call arguments from the model, validate them and
    dispatch only to the corresponding local MCP tools. Never expose arbitrary
@@ -308,3 +308,13 @@ require their own system testing.
 Capability discovery now includes `list_capabilities`, `describe_command`, and
 `resolve_engine`, with explicit Bluetooth identity evidence and ambiguity.
 See the README for focused momentum/brake/lifecycle/bell/horn controls and timing.
+
+
+## Expanded operating families
+
+Use compact/family-filtered `list_capabilities` and `describe_command` rather
+than supplying arbitrary CLI text. Typed family tools now cover D–G controls;
+GET_INFO/GET_STATUS use the separate read-only query_engine_information tool.
+The README gives exact ID examples, timing/protocol rules, and ramp-dialogue
+behavior. These additions do not implement LCS/PDI/configuration/admin families;
+those remain explicit roadmap packages rather than blanket exclusions.

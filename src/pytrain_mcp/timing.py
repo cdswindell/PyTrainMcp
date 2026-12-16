@@ -21,8 +21,9 @@ def validate_timing(action: str, timing: dict[str, Any] | None) -> dict[str, Any
     except ValidationError:
         raise BackendError("Invalid command timing.") from None
     result = value.model_dump(exclude_none=True, exclude_defaults=True)
-    if result and action not in {"horn", "horn_two", "quilling", "bell_ding", "bell_slider"}:
-        raise BackendError(
-            "Custom timing is supported for horn and bell ding/slider commands only."
-        )
+    from .catalog import list_capabilities
+
+    allowed = {entry["command"] for entry in list_capabilities()["commands"] if entry.get("timing")}
+    if result and action not in allowed:
+        raise BackendError("Custom timing is unsupported for this command or fixed sequence.")
     return result

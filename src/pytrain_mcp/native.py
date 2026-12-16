@@ -350,7 +350,15 @@ class NativeBackend:
         timing: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         if not self._write_enabled:
-            raise BackendError("Layout control is disabled.")
+            from .catalog import list_capabilities
+
+            query_actions = {
+                entry["command"]
+                for entry in list_capabilities()["commands"]
+                if entry.get("read_only")
+            }
+            if action not in query_actions:
+                raise BackendError("Layout control is disabled.")
         if not _validate_id(scope, tmcc_id):
             raise BackendError("Invalid component ID.")
 
@@ -376,7 +384,8 @@ class NativeBackend:
                 "data": getattr(request, "mcp_target_speed", request.data),
                 **(
                     {"mode": "immediate" if action == "stop" or mode != "ramped" else "ramped"}
-                    if action in ("speed", "stop") or action.startswith("railroad_")
+                    if action in ("speed", "speed_dialogue", "stop")
+                    or action.startswith("railroad_")
                     else {}
                 ),
                 "status": "submitted",
