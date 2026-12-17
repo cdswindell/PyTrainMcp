@@ -220,11 +220,41 @@ or proof of physical execution.
 
 Requests controlling multiple distinct targets or non-engine/train equipment do
 not establish a remembered target. `/clear`, `/engine ID`, `/train ID`, and a
-restart clear it. Only one target is kept, in memory for this interpreter/session.
+restart clear the pronoun reference. One current target is kept separately from
+the session startup inventory described below.
 `-history-turns 0` disables query history independently; use
 `-no-control-context` to disable remembered control targets. Embedded
 interpreters opt in with `remember_control_target=True`; call `clear_context()`
 when changing runtime or when all contextual state should be forgotten.
+
+## Engines started during this session
+
+The console also keeps up to **64 startup submission identities**, independently
+of the current/pronoun target and query history. Starting the Amtrak switcher,
+then Biden, does not forget the Amtrak. If you later say "shut down the Amtrak",
+the interpreter can narrow a fresh, ambiguous roster search to the one matching
+identity started during this session. It records approved startup commands that
+returned submitted/simulated in completed requests; it does not claim engines
+are physically running. Shutdown submissions remove the matching session entry.
+
+Only a single matching session identity can disambiguate a name. Two started
+Amtrak engines still require clarification. Changed identities, Bluetooth
+collisions, conflicting metadata and ambiguous addresses are never overridden.
+The full roster candidates remain in trace receipts, with
+`resolution_source="session_startup_submission"` marking local narrowing. The
+selected engine is freshly checked before and after a new approval, and a model
+proposal for an unrelated current engine is blocked.
+
+`/engine` and `/train` change current focus without erasing startup receipts.
+`/clear`, restarting, `clear_context()` and cancellation discard the session
+inventory. Errors clear the pronoun reference; affected uncertain controls and
+stale identities are removed while unrelated startup records can remain.
+`-no-control-context` disables both target and startup-context memory. Entries
+are scoped to one interpreter and kept only in RAM; the oldest is evicted when
+the 64-entry bound is exceeded. Corroborated address aliases share one entry.
+Compact identity/receipt data is sent to the AI provider as background for later
+requests, never as authorization. Commands from other controllers are not
+tracked, and speed zero is not interpreted as shutdown.
 
 ## Connect to the real layout
 

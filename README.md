@@ -205,6 +205,10 @@ that target for "shut her down"-style follow-ups and shows `[last engine ID]`.
 Identity is revalidated and each live control still requires approval. `/clear`
 forgets it; `-no-control-context` disables it. See
 [control follow-ups](doc/natural-language.md#follow-ups-to-approved-controls).
+Up to 64 approved startup identities are retained separately, so "shut down the
+Amtrak" can refer to the one started earlier even after switching focus to Biden.
+Fresh identity checks and approval still apply; multiple matching session engines
+remain ambiguous. See [session startup context](doc/natural-language.md#engines-started-during-this-session).
 
 While connected, `/echo` or `enable command echo` enables native command echo;
 `/echo off` or `disable command echo` disables it. This is a local diagnostic

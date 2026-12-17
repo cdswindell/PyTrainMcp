@@ -292,7 +292,10 @@ async def _console(args, interpreter, *, set_echo=None):
         elif text.startswith("/"):
             try:
                 context = _selection(text)
-                interpreter.clear_context()
+                if text == "/clear":
+                    interpreter.clear_context()
+                else:
+                    interpreter.clear_reference()
             except ValueError as exc:
                 print(str(exc), file=sys.stderr)
         else:

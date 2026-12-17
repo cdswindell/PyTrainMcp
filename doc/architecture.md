@@ -226,3 +226,21 @@ expose no echo tool unless the host explicitly supplies an `echo_control`
 callback; NativeBackend rejects diagnostic mutations on borrowed runtimes.
 Demo mode reports echo unavailable. Echo settings do not clear query or control
 context, and native output remains on stderr.
+
+
+## Session startup submissions
+
+An interpreter with control context enabled retains a bounded inventory of 64
+approved startup identities, separately from the single current/pronoun target.
+Only submitted/simulated startups in completed requests enter the inventory;
+approved shutdown removes the matching identity. Corroborated aliases are
+collapsed with the existing Bluetooth/metadata correlation rules. This tracks
+session submissions, not physical engine running state or other controllers.
+A named resolver result can be narrowed locally from the fresh roster candidates
+only when one verified session identity matches and its full identity group has
+no collision/conflict/address ambiguity. The trace retains original candidates
+and marks the local source. The provider receives compact untrusted receipt data;
+name resolution, per-call validation, fresh identity checks, target binding and
+approval remain mandatory. Focus changes retain the inventory; clearing/restart
+and cancellation drop it. Unknown/stale or uncertain affected entries are removed,
+and no action is retried from this inventory.

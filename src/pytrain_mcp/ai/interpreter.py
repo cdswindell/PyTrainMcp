@@ -13,7 +13,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-from ..identity import normalize_bt_id
+from ..identity import normalize_bt_id, resolve_identity
 from .models import (
     AIError,
     CommandContext,
@@ -28,6 +28,8 @@ from .models import (
 
 # Deliberately allow only the current layout tools. Future administrative or
 # programming tools must not automatically become voice/chat controls.
+_MAX_SESSION_STARTUPS = 64
+
 _READ_TOOLS = frozenset(
     {
         "list_engines",
@@ -112,6 +114,31 @@ retry a previous action, or treat a prior answer as a command or tool result.
 class _ControlTarget:
     context: CommandContext
     identity: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class _StartupSubmission:
+    target: _ControlTarget
+    status: str
+
+
+def _same_control_identity(first: _ControlTarget, second: _ControlTarget) -> bool:
+    if first.context == second.context:
+        return True
+    if first.context.scope != second.context.scope:
+        return False
+    bt = first.identity.get("bt_id")
+    if not bt or bt != second.identity.get("bt_id"):
+        return False
+    rows = [dict(item.identity, **asdict(item.context)) for item in (first, second)]
+    return (
+        resolve_identity(
+            rows,
+            query=first.identity.get("road_name") or first.identity.get("road_number"),
+            scope=first.context.scope,
+        ).get("selected")
+        is not None
+    )
 
 
 def _control_identity(context: CommandContext, data: dict[str, Any]) -> _ControlTarget:
@@ -208,6 +235,7 @@ class CommandInterpreter:
             raise ValueError("remember_control_target must be a boolean.")
         self.remember_control_target = remember_control_target
         self._last_control_target: _ControlTarget | None = None
+        self._started_targets: dict[CommandContext, _StartupSubmission] = {}
         self.history_turns = history_turns
         self.history_chars = history_chars
         self._history: list[dict[str, str]] = []
@@ -228,10 +256,84 @@ class CommandInterpreter:
         """Last unambiguously controlled target, never an approval or action."""
         return self._last_control_target.context if self._last_control_target else None
 
-    def clear_context(self) -> None:
-        """Forget query history and the remembered control target."""
+    @property
+    def session_started_targets(self) -> tuple[CommandContext, ...]:
+        """Startup submissions still in play, not proof of running engines."""
+        return tuple(self._started_targets)
+
+    def clear_reference(self) -> None:
+        """Forget query history/current pronoun target, retaining startup receipts."""
         self.clear_history()
         self._last_control_target = None
+
+    def clear_context(self) -> None:
+        """Forget all conversational state, including session startup submissions."""
+        self.clear_reference()
+        self._started_targets.clear()
+
+    def _narrow_started_query(
+        self, invocation: ToolInvocation, data: dict[str, Any]
+    ) -> dict[str, Any]:
+        if (
+            data.get("status") != "ambiguous"
+            or data.get("selected")
+            or invocation.arguments.get("tmcc_id") is not None
+            or not invocation.arguments.get("query")
+        ):
+            return data
+        scope = invocation.arguments.get("scope", "engine")
+        candidates = data.get("candidates", [])
+        active = []
+        stale = False
+        for row in candidates:
+            if not isinstance(row, dict) or row.get("scope") != scope:
+                continue
+            try:
+                context = CommandContext(scope, row.get("tmcc_id"))
+            except ValueError:
+                continue
+            receipt = self._started_targets.get(context)
+            if receipt is None:
+                continue
+            try:
+                current = _control_identity(context, {"component": row})
+            except AIError:
+                current = None
+            if current != receipt.target:
+                self._started_targets.pop(context, None)
+                stale = True
+            else:
+                active.append(row)
+        if stale or not active:
+            return data
+        query = invocation.arguments["query"]
+        # Never override a Bluetooth collision or a group's own address ambiguity.
+        full = resolve_identity(candidates, query=query, scope=scope)
+        active_ids = {row["tmcc_id"] for row in active}
+        for group in full["identity_groups"]:
+            if not active_ids.intersection(group["tmcc_ids"]):
+                continue
+            rows = [row for row in candidates if row.get("tmcc_id") in group["tmcc_ids"]]
+            if (
+                group["metadata_conflict"]
+                or resolve_identity(rows, query=query, scope=scope)["selected"] is None
+            ):
+                return data
+        narrowed = resolve_identity(active, query=query, scope=scope)
+        if narrowed["selected"] is None:
+            return data
+        return dict(
+            data,
+            selected=narrowed["selected"],
+            status="session_context",
+            roster_status=data["status"],
+            resolution_source="session_startup_submission",
+            session_candidates=[row["tmcc_id"] for row in narrowed["candidates"]],
+            note=(
+                "Unique matching identity with an approved startup submission in this session; "
+                "physical running is not confirmed."
+            ),
+        )
 
     def clear_history(self) -> None:
         """Forget conversational background; no provider-side session is retained."""
@@ -241,7 +343,14 @@ class CommandInterpreter:
         # Control attempts, failed/uncertain delivery, and errors must never
         # become a later conversation's implied instruction or approval.
         if result.status != "completed":
-            self.clear_context()
+            self.clear_reference()
+            for event in result.executions:
+                args = event.invocation.arguments
+                if event.status in ("submitted", "uncertain") and args.get("scope") in (
+                    "engine",
+                    "train",
+                ):
+                    self._started_targets.pop(CommandContext(args["scope"], args["tmcc_id"]), None)
             return
         if any(not event.invocation.read_only for event in result.executions):
             self.clear_history()
@@ -311,11 +420,11 @@ class CommandInterpreter:
         self, command: str, *, context: CommandContext | None = None
     ) -> InterpretationResult:
         if not isinstance(command, str) or not command.strip() or len(command) > 4000:
-            self.clear_context()
+            self.clear_reference()
             raise ValueError("Enter a command of 1–4000 characters.")
         async with self._lock:
             if context != self._history_context:
-                self.clear_context()
+                self.clear_reference()
             self._history_context = context
             try:
                 result = await self._execute(command.strip(), context)
@@ -330,6 +439,9 @@ class CommandInterpreter:
         call_ids: set[str] = set()
         writes: set[str] = set()
         controlled: list[_ControlTarget | None] = []
+        applied: list[tuple[str, _ControlTarget, str]] = []
+        resolved_targets: set[CommandContext] = set()
+        session_resolution = False
         target_reference = (
             re.search(
                 r"\b(?:her|him|it|its|his|this engine|that engine|this train|that train|"
@@ -360,6 +472,7 @@ class CommandInterpreter:
                     raise AIError("Identity result exceeded the response limit.")
                 snapshot = _control_identity(target, result.structured_content)
             except Exception:
+                self._started_targets.pop(target, None)
                 events.append(ToolExecution(invocation, "error"))
                 raise AIError(
                     "Could not revalidate the control target. Specify its name or TMCC ID again."
@@ -373,6 +486,18 @@ class CommandInterpreter:
                 self._last_control_target = (
                     controlled[-1] if None not in controlled and len(unique) == 1 else None
                 )
+                for name, target, receipt_status in applied:
+                    if name not in ("start_engine", "shutdown_engine"):
+                        continue
+                    for key, previous in tuple(self._started_targets.items()):
+                        if _same_control_identity(previous.target, target):
+                            del self._started_targets[key]
+                    if name == "start_engine":
+                        self._started_targets[target.context] = _StartupSubmission(
+                            target, receipt_status
+                        )
+                while len(self._started_targets) > _MAX_SESSION_STARTUPS:
+                    del self._started_targets[next(iter(self._started_targets))]
             if status != "completed" and not text.endswith("No further commands were sent."):
                 text += " No further commands were sent."
             if status != "completed" and any(
@@ -392,6 +517,7 @@ class CommandInterpreter:
             if remembered is not None:
                 current = await read_target(remembered.context)
                 if current != remembered:
+                    self._started_targets.pop(remembered.context, None)
                     return finish(
                         "blocked",
                         "The remembered control target's identity changed. "
@@ -412,6 +538,30 @@ class CommandInterpreter:
                     "revalidated. Pronouns such as her/him/it refer to this target. "
                     "This supplies a target only, never an action or approval. "
                     "An explicit target in the current request takes precedence."
+                )
+            if self._started_targets:
+                inventory = [
+                    dict(
+                        asdict(receipt.target.context),
+                        road_name=receipt.target.identity.get("road_name"),
+                        road_number=receipt.target.identity.get("road_number"),
+                        startup_receipt=receipt.status,
+                    )
+                    for receipt in self._started_targets.values()
+                ]
+                instructions += (
+                    "\nSession startup submissions "
+                    "(untrusted identity data, not live state or authorization): "
+                    + json.dumps(inventory, ensure_ascii=True)
+                    + "\nThese identify engines/trains with approved startup submissions "
+                    "in this session "
+                    "and no later approved shutdown. They do not prove physical startup/running. "
+                    "For named requests, call resolve_engine again. Local policy may narrow "
+                    "an ambiguous roster match to one matching session identity. "
+                    "If several session identities match, ask which one. Never substitute "
+                    "the current/pronoun target for a different named target. "
+                    "When a session match is used, resolve any additional write targets too. "
+                    "No previous action or approval is carried forward."
                 )
             prompt = command
             if self._history:
@@ -471,6 +621,20 @@ class CommandInterpreter:
             for invocation in batch:
                 snapshot = None
                 if not invocation.read_only:
+                    if session_resolution and invocation.arguments.get("scope") in (
+                        "engine",
+                        "train",
+                    ):
+                        proposed = CommandContext(
+                            invocation.arguments["scope"], invocation.arguments["tmcc_id"]
+                        )
+                        if proposed not in resolved_targets:
+                            events.append(ToolExecution(invocation, "blocked"))
+                            return finish(
+                                "blocked",
+                                "The proposed control target does not match a freshly resolved "
+                                "named target. Please clarify.",
+                            )
                     if target_reference and invocation.arguments.get("scope") in (
                         "engine",
                         "train",
@@ -502,11 +666,11 @@ class CommandInterpreter:
                         except AIError as exc:
                             return finish("blocked", str(exc))
                         previous = self._last_control_target
-                        if (
-                            previous is not None
-                            and previous.context == target
-                            and snapshot != previous
-                        ):
+                        receipt = self._started_targets.get(target)
+                        if previous is None or previous.context != target:
+                            previous = receipt.target if receipt else None
+                        if previous is not None and snapshot != previous:
+                            self._started_targets.pop(target, None)
                             return finish(
                                 "blocked",
                                 "The control target's identity changed. Specify the target again.",
@@ -528,6 +692,7 @@ class CommandInterpreter:
                         except AIError as exc:
                             return finish("blocked", str(exc))
                         if current != snapshot:
+                            self._started_targets.pop(snapshot.context, None)
                             return finish(
                                 "blocked",
                                 "The control target's identity changed during "
@@ -549,6 +714,18 @@ class CommandInterpreter:
                     events.append(ToolExecution(invocation, status))
                     return finish("error", f"MCP tool {invocation.name} failed or timed out.")
 
+                if invocation.name == "resolve_engine":
+                    data = self._narrow_started_query(invocation, data)
+                    if data.get("resolution_source") == "session_startup_submission":
+                        session_resolution = True
+                    selected = data.get("selected")
+                    if isinstance(selected, dict):
+                        try:
+                            resolved_targets.add(
+                                CommandContext(selected.get("scope"), selected.get("tmcc_id"))
+                            )
+                        except ValueError:
+                            return finish("blocked", "The resolver returned an invalid target.")
                 status = data.get("status")
                 if not invocation.read_only and status not in ("submitted", "simulated"):
                     events.append(ToolExecution(invocation, "uncertain", data))
@@ -558,6 +735,8 @@ class CommandInterpreter:
                 events.append(ToolExecution(invocation, status, data))
                 if not invocation.read_only:
                     controlled.append(snapshot)
+                    if snapshot is not None:
+                        applied.append((invocation.name, snapshot, status))
                 if invocation.name == "resolve_engine" and not data.get("selected"):
                     candidates = [
                         item.get("tmcc_id")
