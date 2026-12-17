@@ -211,3 +211,18 @@ rotating file log. This avoids duplicate startup messages while protecting the
 stdio protocol. Native debug/echo behavior remains under PyTrain's startup
 options. Demo mode does not import PyTrain for logging, and attached runtimes
 retain their host's logging configuration.
+
+
+## Runtime command echo
+
+Standalone native servers register one additional session diagnostic tool,
+`set_command_echo(enabled: bool)`, independent of layout write permission.
+`pytrain-chat` handles `/echo` and equivalent on/off phrases locally and calls
+this tool directly; it is not in the AI interpreter's tool allowlists. The
+adapter uses the owned runtime's public `echo` property under the normal
+lifecycle/read-timeout guards, updating TMCC/PDI listener subscriptions without
+sending layout controls or launching another runtime. Generic/attached servers
+expose no echo tool unless the host explicitly supplies an `echo_control`
+callback; NativeBackend rejects diagnostic mutations on borrowed runtimes.
+Demo mode reports echo unavailable. Echo settings do not clear query or control
+context, and native output remains on stderr.

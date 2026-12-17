@@ -121,6 +121,36 @@ are still shown. A one-shot invocation is useful for queries:
 python cli/pytrain-chat.py --demo --command "Which switches are configured?" --trace
 ```
 
+## Toggle PyTrain command echo while running
+
+Use `/echo` or `/echo on` to enable native TMCC/PDI command echoing, and
+`/echo off` to disable it. `/noecho` and `/echooff` also disable it. Plain phrases
+work too, case-insensitively:
+
+| Enable | Disable |
+|---|---|
+| `enable echo` | `disable echo` |
+| `enable command echo` | `disable command echo` |
+| `turn on command echo` | `turn off command echo` |
+| `turn command echo on` | `turn command echo off` |
+| `echo on` | `echo off` |
+
+`echoing` can be used instead of `echo`; `PyTrain command echo` is also accepted.
+Bare `/echo` enables rather than toggles, so repeating it is safe. These complete
+commands are handled locally, without AI inference, layout commands, or live-write
+approval. They do not alter your selected/remembered engine or conversation
+history. They work with read-only layout access. A failed change is reported
+without retrying or falling back to the language model.
+
+This controls only the native PyTrain runtime owned by this console's MCP
+subprocess, via PyTrain's public `echo` property and actual listener subscriptions.
+It does not restart the runtime, reconnect to the Base, or change the upstream
+server/other clients. Echoed native commands appear on stderr. `-echo` still
+enables echo at startup; `-trace` separately displays MCP tool calls/results.
+Echo is unavailable in demo mode. Restart an older MCP subprocess if it lacks
+the new `set_command_echo` session tool. Attached runtimes leave diagnostics to
+the host application and do not expose this tool by default.
+
 ## Conversational follow-ups
 
 The console keeps up to **six successful query exchanges**, within **12,000

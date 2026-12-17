@@ -64,6 +64,8 @@ os.chdir(sys.argv[1])
 class FakeBackend(DemoBackend):
     def __init__(self, **kwargs):
         super().__init__()
+    async def set_command_echo(self, enabled):
+        return enabled
     async def start(self):
         from pytrain.utils.logging_manager import LoggingManager
         root = logging.getLogger()
@@ -100,6 +102,9 @@ raise SystemExit(cli.main(["-client"]))
                 result = await client.call_tool("list_engines", {})
                 assert not result.is_error
                 assert result.structured_content["count"] == 3
+                echo = await client.call_tool("set_command_echo", {"enabled": True})
+                assert not echo.is_error
+                assert echo.structured_content["enabled"] is True
             errlog.seek(0)
             logs = errlog.read()
         for marker in ("one-native-start", "one-mcp-warning", "one-native-stop"):

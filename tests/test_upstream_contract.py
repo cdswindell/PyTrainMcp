@@ -282,3 +282,20 @@ def test_attached_backend_uses_actual_runtime_and_buffer_accessors(upstream, mon
             shutdown.assert_not_called()
 
         asyncio.run(check())
+
+
+def test_public_echo_property_updates_listener_subscriptions(upstream):
+    api = upstream.API
+    runtime = SimpleNamespace(_echo=False, _tmcc_listener=Mock(), _pdi_buffer=Mock())
+    runtime._enable_echo = lambda: api._enable_echo(runtime)
+    runtime._disable_echo = lambda: api._disable_echo(runtime)
+    api.echo.fset(runtime, True)
+    api.echo.fset(runtime, True)  # Idempotent: no duplicate subscriptions.
+    assert api.echo.fget(runtime) is True
+    runtime._tmcc_listener.listen_for.assert_called_once()
+    runtime._pdi_buffer.listen_for.assert_called_once()
+    api.echo.fset(runtime, False)
+    api.echo.fset(runtime, False)
+    assert api.echo.fget(runtime) is False
+    runtime._tmcc_listener.unsubscribe.assert_called_once()
+    runtime._pdi_buffer.unsubscribe.assert_called_once()

@@ -254,3 +254,12 @@ def test_replaced_native_buffer_invalidates_attachment_operations(host, monkeypa
             build.assert_not_called()
 
     asyncio.run(check())
+
+
+def test_attached_runtime_diagnostic_echo_stays_owned_by_host(host):
+    async def check():
+        async with NativeBackend.attach(host.runtime) as backend:
+            with pytest.raises(BackendError, match="host application"):
+                await backend.set_command_echo(True)
+
+    asyncio.run(check())

@@ -398,6 +398,23 @@ class NativeBackend:
             except Exception:
                 raise BackendError("Could not read native PyTrain state.") from None
 
+    async def set_command_echo(self, enabled: bool) -> bool:
+        """Change only this owned runtime's diagnostic TMCC/PDI subscriptions."""
+        if type(enabled) is not bool:
+            raise BackendError("Command echo requires true or false.")
+        if not self._owns_runtime:
+            raise BackendError("Attached runtime command echo belongs to the host application.")
+
+        def change(runtime: Any) -> bool:
+            # Use the public upstream property: assigning _echo alone would
+            # bypass the TMCC/PDI listener subscription changes.
+            runtime.echo = enabled
+            if runtime.echo is not enabled:
+                raise BackendError("PyTrain did not apply the command echo setting.")
+            return runtime.echo
+
+        return await self._read(change)
+
     def _scope(self, scope: Scope) -> Any:
         if self._scope_map is None or scope not in self._scope_map:
             raise BackendError("Unsupported component scope.")

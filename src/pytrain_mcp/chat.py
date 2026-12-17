@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -145,7 +146,7 @@ async def _approve_demo(_invocation: ToolInvocation) -> bool:
 
 _HELP = (
     "Enter a natural-language command or question. /engine ID, /train ID, "
-    "/clear, /help or /quit (also quit or q). "
+    "/clear, /echo [on|off], /help or /quit (also quit or q). "
     "Query follow-ups use recent history; /clear forgets all targets and history."
 )
 
@@ -177,7 +178,44 @@ def _print_result(result, trace):
         print(f"Command status: {result.status}", file=sys.stderr)
 
 
-async def _console(args, interpreter):
+def _echo_request(text: str) -> bool | None:
+    """Recognize complete local diagnostic requests, never partial AI commands."""
+    text = " ".join(text.casefold().split()).rstrip(".!?")
+    text = re.sub(r"^please\s+", "", text)
+    if text in {"/noecho", "/echooff"}:
+        return False
+    if text.startswith("/echo"):
+        text = text[1:]
+    feature = r"(?:pytrain )?(?:command )?echo(?:ing)?"
+    if re.fullmatch(feature, text):
+        return True
+    for enabled, state, verbs in (
+        (True, "on", "enable|start|turn on"),
+        (False, "off", "disable|stop|turn off"),
+    ):
+        if any(
+            re.fullmatch(pattern, text)
+            for pattern in (
+                rf"{feature} {state}",
+                rf"(?:{verbs}) (?:the )?{feature}",
+                rf"turn (?:the )?{feature} {state}",
+            )
+        ):
+            return enabled
+    return None
+
+
+async def _set_command_echo(client, enabled: bool) -> bool:
+    result = await client.call_tool("set_command_echo", {"enabled": enabled})
+    if result.is_error or not isinstance(result.structured_content, dict):
+        raise AIError("Could not change command echo. Check or restart the native MCP connection.")
+    actual = result.structured_content.get("enabled")
+    if actual is not enabled:
+        raise AIError("PyTrain did not confirm the requested command echo setting.")
+    return actual
+
+
+async def _console(args, interpreter, *, set_echo=None):
     context = (
         CommandContext("engine", args.engine)
         if args.engine is not None
@@ -187,6 +225,37 @@ async def _console(args, interpreter):
     )
 
     async def process(command):
+        echo = _echo_request(command)
+        echo_slash = command.strip().casefold().partition(" ")[0] in {
+            "/echo",
+            "/echooff",
+            "/noecho",
+        }
+        if echo is not None or echo_slash:
+            if echo is None:
+                print("Use /echo [on|off].", file=sys.stderr)
+                return 1
+            if args.demo:
+                print(
+                    "PyTrain command echo is unavailable in demo mode; use -trace.", file=sys.stderr
+                )
+                return 1
+            if set_echo is None:
+                print("Command echo is unavailable in this console connection.", file=sys.stderr)
+                return 1
+            try:
+                actual = await set_echo(echo)
+                if actual is not echo:
+                    raise AIError("PyTrain did not confirm the command echo setting.")
+            except Exception:
+                print(
+                    "Could not change command echo. Check or restart the native MCP connection.",
+                    file=sys.stderr,
+                )
+                return 1
+            args.echo = actual
+            print(f"PyTrain command echo {'enabled' if actual else 'disabled'}.")
+            return 0
         try:
             result = await interpreter.execute(command, context=context)
         except ValueError as exc:
@@ -218,6 +287,8 @@ async def _console(args, interpreter):
             return 0
         if text == "/help":
             print(_HELP)
+        elif text.casefold().split()[0] in {"/echo", "/echooff", "/noecho"}:
+            await process(text)
         elif text.startswith("/"):
             try:
                 context = _selection(text)
@@ -251,7 +322,11 @@ async def _run(args, *, source_launcher: Path | None = None):
                 history_turns=args.history_turns,
                 remember_control_target=not args.no_control_context,
             )
-            return await _console(args, interpreter)
+
+            async def set_echo(enabled):
+                return await _set_command_echo(client, enabled)
+
+            return await _console(args, interpreter, set_echo=set_echo)
     finally:
         await provider.aclose()
 

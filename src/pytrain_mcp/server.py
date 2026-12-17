@@ -1,6 +1,6 @@
 """MCP query and opt-in control tools over a PyTrain backend."""
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
@@ -141,6 +141,7 @@ def create_server(
     lifespan: Callable[[MCPServer], AbstractAsyncContextManager[Any]] | None = None,
     demo: bool = False,
     write: bool = False,
+    echo_control: Callable[[bool], Awaitable[bool]] | None = None,
 ) -> MCPServer:
     """Register tools; optionally let the caller supply startup and cleanup callbacks.
 
@@ -170,6 +171,31 @@ def create_server(
         annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
         structured_output=True,
     )
+
+    if echo_control is not None:
+
+        @server.tool(
+            annotations=ToolAnnotations(
+                read_only_hint=False,
+                destructive_hint=False,
+                idempotent_hint=True,
+                open_world_hint=False,
+            ),
+            structured_output=True,
+        )
+        async def set_command_echo(enabled: Annotated[bool, Field(strict=True)]) -> dict[str, Any]:
+            """Enable/disable only this MCP session's native PyTrain command echo.
+
+            Local diagnostics only; sends no layout control commands. Available
+            without layout write permission; not an AI interpreter control tool.
+            """
+            try:
+                actual = await echo_control(enabled)
+                if actual is not enabled:
+                    raise BackendError("Command echo setting was not applied.")
+            except BackendError:
+                raise ToolError("Could not change local PyTrain command echo.") from None
+            return {"enabled": actual, "scope": "local_session", "status": "updated"}
 
     async def fetch_list(scope: Scope) -> ComponentList:
         try:

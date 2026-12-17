@@ -206,6 +206,11 @@ Identity is revalidated and each live control still requires approval. `/clear`
 forgets it; `-no-control-context` disables it. See
 [control follow-ups](doc/natural-language.md#follow-ups-to-approved-controls).
 
+While connected, `/echo` or `enable command echo` enables native command echo;
+`/echo off` or `disable command echo` disables it. This is a local diagnostic
+setting that works without layout write permission or AI inference; it preserves
+your selection. See [command echo](doc/natural-language.md#toggle-pytrain-command-echo-while-running).
+
 The console supports `/engine ID`, `/train ID`, `/clear`, `/help`, `/quit`,
 `--engine ID`/ `--train ID`, and an optional one-shot command.
 Use `/quit`, `quit`, or `q` to exit (case-insensitive):
