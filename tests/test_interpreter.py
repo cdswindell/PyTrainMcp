@@ -306,3 +306,35 @@ def test_amtrak_switcher_startup_resolves_metadata_before_approval(approve):
     approval.assert_awaited_once()
     assert approval.call_args.args[0].arguments["tmcc_id"] == 737
     assert len(demo.events) == (1 if approve else 0)
+
+
+@pytest.mark.parametrize(
+    "tool,phrase,action",
+    [
+        ("start_engine", "Start up silently", "startup_immediate"),
+        ("shutdown_engine", "Shut her down silently", "shutdown_immediate"),
+    ],
+)
+def test_silent_lifecycle_guidance_and_single_native_dispatch(tool, phrase, action):
+    provider = ScriptedProvider(
+        ModelTurn(calls=(call(tool, {"tmcc_id": 60, "sequence": "immediate"}),)),
+        ModelTurn("Command queued."),
+    )
+    result, backend = asyncio.run(
+        run(
+            provider,
+            phrase,
+            write=True,
+            approve=AsyncMock(return_value=True),
+            context=CommandContext("engine", 60),
+        )
+    )
+    assert result.status == "completed"
+    instructions, _, tools = provider.requests[0]
+    assert '"silently"' in instructions
+    assert "Do not send sound-off or sound-on commands" in instructions
+    description = next(t.description for t in tools if t.name == tool)
+    assert "without dialogue" in description
+    assert "IMMEDIATE" in description
+    assert "DELAYED" in description
+    assert [event["action"] for event in backend.events] == [action]

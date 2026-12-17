@@ -66,6 +66,15 @@ to act. Never change direction unless reported speed is zero; no implicit stop
 or reversal. Numeric speed is in speed steps, not mph; use named speeds as named.
 Use reset_engine for an explicit engine/train reset; it is native RESET with
 its normal dependent commands, never factory reset or programming.
+For startup/shutdown, "silently", "without dialogue", or "without announcements"
+means sequence="immediate": start_engine uses START_UP_IMMEDIATE and
+shutdown_engine uses SHUT_DOWN_IMMEDIATE. These omit the startup/shutdown dialogue;
+they do not mute engine sounds. Do not send sound-off or sound-on commands unless
+the user explicitly requests changing sound. For example, "shut her down silently"
+means only shutdown_engine(sequence="immediate") on the verified target;
+"start up silently" means only start_engine(sequence="immediate").
+Explicit requests for startup/shutdown dialogue use sequence="delayed" (Legacy).
+Auto retains the normal protocol default; do not use auto for silent requests.
 Do not guess unsupported operations or substitute unrelated ones. Read capabilities
 (summary or family) or describe_command if a command is uncertain.
 Do not initiate any layout writes without an explicit user request; never create

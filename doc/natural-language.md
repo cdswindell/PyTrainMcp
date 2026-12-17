@@ -300,6 +300,17 @@ should verify the target, exact arguments and physical layout before confirming.
 Do not rely on the AI for emergency stopping. Normal PyTrain/PyCab controls
 remain independent of the AI service.
 
+## Startup and shutdown dialogue
+
+"Start up silently" and "shut her down silently" request the native immediate
+sequence: `START_UP_IMMEDIATE` or `SHUT_DOWN_IMMEDIATE`. Here "silently" means
+without startup/shutdown dialogue, not muting engine sounds. No extra sound-off
+command is needed. "Without dialogue" and "without announcements" mean the same.
+Explicit requests for dialogue select the delayed sequence (`START_UP_DELAYED`
+or `SHUT_DOWN_DELAYED`, Legacy only). Unqualified requests retain `auto`, which
+chooses delayed for Legacy and immediate for TMCC/CAB-1. An explicit request to
+mute sounds is a separate operation.
+
 ## Confirmation policy
 
 Both consoles require `-write` and an interactive terminal for live controls.

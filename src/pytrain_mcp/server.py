@@ -507,8 +507,11 @@ def create_server(
         ) -> dict[str, Any]:
             """Start an engine/train by exact TMCC ID using PyTrain startup commands.
 
-            Auto selects Legacy delayed or TMCC/CAB-1 immediate. Explicit delayed
-            requires Legacy. Does not set speed or confirm physical startup.
+            For "start up silently" / "without dialogue", use immediate
+            (START_UP_IMMEDIATE), not sound-off: engine sounds remain enabled.
+            Delayed (START_UP_DELAYED) includes startup dialogue and requires Legacy.
+            Auto selects Legacy delayed or TMCC/CAB-1 immediate.
+            Does not set speed or confirm physical startup.
             """
             return await submit(scope, tmcc_id, "startup_" + sequence)
 
@@ -518,7 +521,13 @@ def create_server(
             scope: Literal["engine", "train"] = "engine",
             sequence: Literal["auto", "delayed", "immediate"] = "auto",
         ) -> dict[str, Any]:
-            """Shut down an engine/train: auto selects Legacy delayed or TMCC immediate."""
+            """Shut down an engine/train by exact TMCC ID.
+
+            For "shut down silently" / "without dialogue", use immediate
+            (SHUT_DOWN_IMMEDIATE), not sound-off: engine sounds are not muted.
+            Delayed (SHUT_DOWN_DELAYED) includes shutdown dialogue and requires Legacy.
+            Auto selects Legacy delayed or TMCC/CAB-1 immediate.
+            """
             return await submit(scope, tmcc_id, "shutdown_" + sequence)
 
         @control
