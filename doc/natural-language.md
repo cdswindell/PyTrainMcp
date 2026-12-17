@@ -313,6 +313,12 @@ names block and request clarification; names never default to the selected engin
 Compound/unsupported requests keep the full model path; no local prefix is executed. Use `-no-fast-controls` to disable this optimization.
 See [voice latency and supported forms](voice.md#faster-selected-target-controls).
 
+`Blow the horn`, `sound her whistle`, `blow Biden's horn`, `turn the cab lights on`
+and `toggle my Amtrak switcher's cab lights` also use local planning. Repeated
+basic blasts use a native timing repeat; crossing and lighting retain their
+protocol requirements. Only explicitly supported lighting nouns and catalog
+variants are mapped. See [sound and lighting forms](voice.md#horn-whistle-and-lighting-fast-controls).
+
 ## Startup and shutdown dialogue
 
 "Start up silently" and "shut her down silently" request the native immediate

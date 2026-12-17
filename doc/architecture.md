@@ -313,3 +313,13 @@ model, and approval including speed preview separately from the total. A local
 control has zero model requests. Inference timings measure API waits; local
 schema validation overhead remains in the total. Live latency is measured by the
 user's console, not inferred from offline test speed.
+
+
+`ai.fast_sounds_lights` parses complete horn/whistle and lighting intents and
+returns a literal owner slot to the shared local planner. The existing selected
+or named-target binder then applies the same resolution and execution pipeline.
+Sound repetitions are a single `blow_engine_horn` call with native timing.
+Crossing sequences reject repetition locally. Lighting words map to semantic
+catalog IDs only when the requested variant is present; protocol enforcement
+stays in the backend. No general headlight, toggle, flash or pulse behavior is
+invented for unsupported catalog entries. Unknown/compound phrases defer in full.

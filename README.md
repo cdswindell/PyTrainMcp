@@ -262,6 +262,9 @@ parsing and receipt acknowledgments with zero interpretation-model requests.
 Named controls use fresh roster resolution; identity and speed-approval checks
 still apply. Complex requests use the model. `-no-fast-controls` disables this;
 see [supported forms and latency diagnostics](doc/voice.md#faster-selected-target-controls).
+Horn/whistle and explicit lighting commands also use the fast path, including
+`Blow Biden's horn` and `Turn the cab lights on`. See the
+[sound and lighting examples](doc/voice.md#horn-whistle-and-lighting-fast-controls).
 
 `-write` enables controls. Only speed increases, or positive speed changes that
 cannot be classified, prompt in interactive sessions. Other available controls,

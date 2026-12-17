@@ -1,0 +1,79 @@
+"""Literal sound/lighting intents; targets are bound by the shared local planner."""
+
+import re
+
+from ..catalog import list_capabilities
+
+_LIGHTS = {
+    "cab": "cab",
+    "car": "car",
+    "ditch": "ditch",
+    "doghouse": "doghouse",
+    "locomotive marker": "loco_marker",
+    "loco marker": "loco_marker",
+    "tender marker": "tender_marker",
+    "ground": "ground",
+    "hazard": "hazard",
+    "mars": "mars",
+    "rule 17": "rule_17",
+    "rule seventeen": "rule_17",
+    "strobe": "strobe_light",
+    "work": "work",
+}
+_LIGHT_PATTERN = "(?:" + "|".join(re.escape(k) for k in _LIGHTS) + r") lights?"
+_STATE = r"on|off|auto|automatic"
+
+
+def _property(text, pattern):
+    """Extract property and an optional literal owner; preserve the whole slot."""
+    for expression in (
+        rf"(?P<owner>.+?)(?:'s|’s) (?P<property>{pattern})",
+        rf"(?P<owner>her|his|its) (?P<property>{pattern})",
+        rf"(?:the )?(?P<property>{pattern})(?: (?:on|for) (?P<owner>.+))?",
+    ):
+        if match := re.fullmatch(expression, text):
+            return match.group("property"), match.group("owner")
+    return None
+
+
+def sound_lighting_intent(text):
+    """Return (tool, arguments, label, owner), or None for unsupported full text."""
+    count = 1
+    body = text
+    if match := re.fullmatch(r"(.+?) (once|twice|(?:[1-9]|1[0-9]|20) times)", body):
+        body, repeat = match.groups()
+        count = {"once": 1, "twice": 2}.get(repeat, 0) or int(repeat.split()[0])
+    sound = re.fullmatch(r"(?:(?:blow|sound|honk|toot) )?(.+)", body)
+    if sound:
+        prop = _property(sound.group(1), r"(?:(?:grade )?crossing )?(?:horn|whistle)")
+        if prop:
+            name, owner = prop
+            crossing = "crossing" in name
+            if crossing and count != 1:
+                return None
+            args = {"variant": "grade_crossing" if crossing else "one"}
+            if count != 1:
+                args["timing"] = {"repeat": count}
+            return "blow_engine_horn", args, name.capitalize(), owner
+    light = None
+    if match := re.fullmatch(rf"turn ({_STATE}) (.+)", text):
+        state, light = match.groups()
+    elif match := re.fullmatch(rf"turn (.+) ({_STATE})", text):
+        light, state = match.groups()
+    elif match := re.fullmatch(rf"set (.+) to ({_STATE})", text):
+        light, state = match.groups()
+    elif match := re.fullmatch(r"toggle (.+)", text):
+        light, state = match.group(1), "toggle"
+    if light is None or not (prop := _property(light, _LIGHT_PATTERN)):
+        return None
+    name, owner = prop
+    kind = re.sub(r" lights?$", "", name)
+    state = "auto" if state == "automatic" else state
+    command = "lighting_" + _LIGHTS[kind] + "_" + state
+    # Never invent a native variant (e.g. ditch auto or work toggle).
+    supported = {
+        row["command"] for row in list_capabilities()["commands"] if row["family"] == "lighting"
+    }
+    if command not in supported:
+        return None
+    return "set_engine_lighting", {"command": command}, name.capitalize() + " " + state, owner

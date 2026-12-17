@@ -3,6 +3,7 @@
 import json
 import re
 
+from .fast_sounds_lights import sound_lighting_intent
 from .models import AIError, CommandContext, ModelTurn, ToolCall
 
 _MODIFIER = r"silently|without dialog(?:ue)?|without announcements|immediate(?:ly)?|delayed"
@@ -66,6 +67,28 @@ def _selected_control(command: str, context: CommandContext | None):
 
 def local_control(command: str, context: CommandContext | None):
     """Plan a complete selected or named intent; never execute a parsed prefix."""
+    text = " ".join(command.casefold().strip().split()).rstrip(".!?")
+    text = re.sub(r"^please ", "", text)
+    text = re.sub(r",? please$", "", text)
+    if intent := sound_lighting_intent(text):
+        tool, args, label, owner = intent
+        references = {"her", "his", "its", "him", "it"}
+        if context is not None:
+            components = ("engine", "locomotive") if context.scope == "engine" else ("train",)
+            references |= {
+                f"{prefix} {component}"
+                for prefix in ("this", "that", "the", "my")
+                for component in components
+            }
+        if owner is None or owner in references:
+            if context is None:
+                return None
+            args.update(scope=context.scope, tmcc_id=context.tmcc_id)
+            return LocalControlSession(tool, args, label)
+        resolution = _target_resolution(owner)
+        if resolution is None:
+            return None
+        return LocalControlSession(tool, args, label, resolution=resolution)
     selected = _selected_control(command, context)
     if selected is not None:
         return selected

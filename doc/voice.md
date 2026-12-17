@@ -196,7 +196,8 @@ using `-voice-timings`. No real-layout latency target has been established yet.
 |---|---|
 | Roster/state questions and follow-up filtering | Model and read tools |
 | Relative speed such as "a little faster" | Model; normal speed approval still applies |
-| Horn/whistle, direction, momentum/brakes, lights, couplers/effects | Model and existing control tools |
+| Quilling/alternate horn variants, custom sound duration, special lighting patterns | Model and existing control tools |
+| Direction, momentum/brakes, couplers/effects | Model and existing control tools |
 | Switches, routes and accessories | Model and existing control tools |
 | Multiple actions, conditions or delayed execution | Model, subject to existing tool limits and availability |
 | Unclear/ambiguous named target in a recognized local command | Clarify; no write or model retry |
@@ -204,6 +205,45 @@ using `-voice-timings`. No real-layout latency target has been established yet.
 The fast path does not add tool capabilities, aliases, fuzzy names, scheduling,
 background automation or execution of partial transcripts. Broadcast/programming
 tools remain outside the interpreter's current control allowlist.
-Common horn/whistle and lighting commands are useful next additions if timing
-logs show they are frequent model fallbacks. Streaming transcription and Deck
-input handling address separate parts of voice latency.
+Direction, momentum/brakes and couplers are possible future local additions.
+Streaming transcription and Deck input handling address separate parts of voice
+latency.
+
+## Horn, whistle and lighting fast controls
+
+Horn and whistle use the existing `blow_engine_horn` tool; they are vocabulary
+aliases, not different guessed native commands. Basic forms select native variant
+`one`; crossing forms select the fixed `grade_crossing` sequence.
+
+| Selected-target example | Named-target example |
+|---|---|
+| `Blow the horn` | `Blow Biden's horn` |
+| `Sound her whistle` | `Sound my Amtrak switcher's whistle` |
+| `Toot the whistle twice` | `Blow the horn on Biden 3 times` |
+| `Sound the crossing horn` | `Sound the crossing whistle on Biden` |
+| `Turn the cab lights on` | `Turn Biden's cab lights on` |
+| `Turn off her cab light` | `Turn off the cab lights on Biden` |
+| `Toggle the cab lights` | `Toggle my Amtrak switcher's cab lights` |
+| `Set the work lights to automatic` | `Set work lights on Biden to automatic` |
+
+`Blow`, `sound`, `honk` and `toot` are accepted, as are bare `horn`/`whistle` with
+a selected target. `Once`, `twice` and numeric `1 times` through `20 times` select
+one native timing request with that repeat count; no duplicate tool calls are
+sent. Repeated crossing sequences and custom duration/delay/quilling variants
+remain on the model path. Native timing/minimums still govern actual execution.
+
+Lighting nouns are cab, car, ditch, doghouse, locomotive/loco marker, tender
+marker, ground, hazard, Mars, Rule 17/Rule seventeen, strobe and work, followed by
+`light` or `lights`. `Turn ... on/off`, `turn on/off ...`, `set ... to auto/automatic`
+and `toggle ...` map only to corresponding entries already present in the native
+catalog. Unsupported combinations such as ditch auto or work toggle defer in full
+to the model. Generic lights, marker lights without loco/tender qualification,
+headlights and special flash/pulse patterns are not guessed by the fast parser.
+
+These forms work for engine or train targets through the same target binding,
+resolution, identity, schema and approval pipeline. Basic horn/whistle support
+Legacy and TMCC/CAB-1. Crossing sequences and catalog lighting require Legacy;
+unsupported protocols are rejected without substituting a different command.
+Default live policy skips prompts for these controls; `-confirm-all` still asks.
+Transcription still uses OpenAI, but supported interpretation and acknowledgment
+make zero model requests.
