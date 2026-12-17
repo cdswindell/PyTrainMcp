@@ -27,7 +27,9 @@ from pytrain_mcp.catalog import list_capabilities
         ("blow the grade crossing whistle", "grade_crossing", 1),
     ],
 )
-def test_selected_sound_intents_use_single_submission_with_native_repeat(phrase, action, repeat):
+def test_selected_sound_intents_use_single_submission_with_distinct_blast_schedule(
+    phrase, action, repeat
+):
     provider = ScriptedProvider()
     result, backend = asyncio.run(
         run(
@@ -41,8 +43,12 @@ def test_selected_sound_intents_use_single_submission_with_native_repeat(phrase,
     )
     assert result.status == "completed" and result.model_requests == 0 and result.local_control
     assert not provider.requests
-    assert len(backend.events) == 1 and backend.events[0]["action"] == action
-    assert backend.events[0]["timing"].get("repeat", 1) == repeat
+    assert len(backend.events) == repeat
+    assert all(event["action"] == action for event in backend.events)
+    if repeat > 1:
+        assert [event["timing"].get("delay", 0) for event in backend.events] == list(range(repeat))
+        assert all(event["timing"]["duration"] == 0.3 for event in backend.events)
+    assert len([e for e in result.executions if not e.invocation.read_only]) == 1
     assert len([e for e in result.executions if e.invocation.name == "get_component_state"]) == 2
 
 
@@ -111,7 +117,8 @@ def test_named_sound_lighting_resolves_and_ignores_previous_selection(phrase, ad
     )
     assert result.status == "completed" and result.model_requests == 0 and not provider.requests
     assert result.executions[0].invocation.name == "resolve_engine"
-    assert [(e["tmcc_id"], e["action"]) for e in backend.events] == [(address, action)]
+    count = 2 if phrase.endswith("twice") else 1
+    assert [(e["tmcc_id"], e["action"]) for e in backend.events] == [(address, action)] * count
 
 
 @pytest.mark.parametrize(

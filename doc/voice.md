@@ -228,8 +228,12 @@ aliases, not different guessed native commands. Basic forms select native varian
 
 `Blow`, `sound`, `honk` and `toot` are accepted, as are bare `horn`/`whistle` with
 a selected target. `Once`, `twice` and numeric `1 times` through `20 times` select
-one native timing request with that repeat count; no duplicate tool calls are
-sent. Repeated crossing sequences and custom duration/delay/quilling variants
+one MCP request with `blasts=N`. The server schedules 0.3-second native horn
+bursts with 0.7-second pauses (start offsets 0, 1, 2... seconds); no duplicate model
+tool calls are sent. Packet `timing.repeat` is not an audible blast count: upstream
+PyTrain queues those copies with the same delay. `blast_seconds` and
+`pause_seconds` can be adjusted through the tool if the decoder needs different
+spacing. An audible result still needs checking on the layout. Repeated crossing sequences and custom duration/delay/quilling variants
 remain on the model path. Native timing/minimums still govern actual execution.
 
 Lighting nouns are cab, car, ditch, doghouse, locomotive/loco marker, tender

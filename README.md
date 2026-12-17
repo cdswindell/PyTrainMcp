@@ -458,7 +458,12 @@ commands; subsequent/live ramps continue reading upstream momentum state.
 
 Horn one/two/quilling and bell ding/slider accept an optional `timing` object:
 `repeat` integer>=1, `delay`/`duration` finite nonnegative seconds, and `interval`
-integer milliseconds>=50. Defaults are repeat1, delay0, duration0. PyTrain owns
+integer milliseconds>=50. Defaults are repeat1, delay0, duration0.
+For distinct horn/whistle blasts use `blasts=N` (1–20), not `timing.repeat`.
+Multiple blasts use 0.3-second bursts separated by 0.7-second pauses by default;
+`blast_seconds` (0.1–2) and `pause_seconds` (0.1–5) are adjustable. Multiple blasts
+support variants one/two and reject custom timing. Queued timing is not proof of
+audible execution. Raw repeat remains packet repetition without a quiet gap. PyTrain owns
 the scheduling and command-specific intervals override the generic interval.
 Tone cycles and grade-crossing sequences retain their canonical upstream
 schedule and reject custom timing. No independent MCP scheduler is introduced.

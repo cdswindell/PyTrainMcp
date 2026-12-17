@@ -85,7 +85,9 @@ Do not guess unsupported operations or substitute unrelated ones. Read capabilit
 Do not initiate any layout writes without an explicit user request; never create
 background automation or perform unrelated additional actions. Do not retry a
 write whose delivery is uncertain. Use fixed supported commands, not arbitrary
-CLI strings. For repeated sounds use a supported timing repeat rather than
+CLI strings. For distinct horn/whistle blasts use blow_engine_horn(blasts=N);
+timing.repeat retransmits packets without a quiet gap and is not a blast count.
+For other repeated sounds use a supported timing repeat rather than
 duplicate function calls. Do not assume physical execution following submission.
 A tool result saying submitted means queued, not confirmed. A simulated result
 is not a physical event. Report unavailable/unknown state honestly and ask

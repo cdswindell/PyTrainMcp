@@ -315,7 +315,8 @@ See [voice latency and supported forms](voice.md#faster-selected-target-controls
 
 `Blow the horn`, `sound her whistle`, `blow Biden's horn`, `turn the cab lights on`
 and `toggle my Amtrak switcher's cab lights` also use local planning. Repeated
-basic blasts use a native timing repeat; crossing and lighting retain their
+basic blasts use one `blasts=N` MCP request with explicit burst and pause timing;
+crossing and lighting retain their
 protocol requirements. Only explicitly supported lighting nouns and catalog
 variants are mapped. See [sound and lighting forms](voice.md#horn-whistle-and-lighting-fast-controls).
 

@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
-from pydantic import Field
+from pydantic import Field, FiniteFloat
 
 from .backend import Backend, BackendError, Scope
 from .catalog import list_capabilities as _catalog_manifest
@@ -459,9 +459,18 @@ def create_server(
             variant: Literal["one", "two", "quilling", "grade_crossing", "cycle"] = "one",
             intensity: Annotated[int, Field(strict=True, ge=0, le=15)] | None = None,
             timing: CommandTiming | None = None,
+            blasts: Annotated[int, Field(strict=True, ge=1, le=20)] = 1,
+            blast_seconds: Annotated[FiniteFloat, Field(strict=True, ge=0.1, le=2)] = 0.3,
+            pause_seconds: Annotated[FiniteFloat, Field(strict=True, ge=0.1, le=5)] = 0.7,
         ) -> dict[str, Any]:
             """Sound horn/whistle: one, two, quilling (intensity0–15, default1), crossing, cycle.
 
+            Use blasts=2 for "twice", not timing.repeat or variant two.
+            Multiple blasts schedule short bursts separated by pause_seconds of silence.
+            Defaults: 0.3-second bursts and 0.7-second pauses. This is a queued
+            pattern, not confirmation of audible blasts. Multiple blasts support
+            variants one/two only and reject custom timing; timing.repeat is packet
+            retransmission without a pause, not a distinct blast count.
             Use variant grade_crossing for the fixed crossing sequence.
             Quilling/crossing/cycle require Legacy; one/two support both protocols.
             One/two/quilling accept repeat, delay/duration seconds and interval ms.
@@ -475,7 +484,38 @@ def create_server(
                 "cycle": "horn_cycle",
             }
             data = intensity if intensity is not None else (1 if variant == "quilling" else 0)
-            return await submit(scope, tmcc_id, actions[variant], data, timing=timing)
+            if blasts == 1:
+                return await submit(scope, tmcc_id, actions[variant], data, timing=timing)
+            if variant not in ("one", "two") or timing is not None:
+                raise ToolError("Multiple blasts require variant one/two and no custom timing.")
+            receipt = None
+            schedule = []
+            for index in range(blasts):
+                offset = round(index * (blast_seconds + pause_seconds), 6)
+                receipt = await submit(
+                    scope,
+                    tmcc_id,
+                    actions[variant],
+                    data,
+                    timing=CommandTiming(delay=offset, duration=blast_seconds),
+                )
+                if receipt.get("status") not in ("submitted", "simulated"):
+                    raise ToolError(
+                        "Horn pattern delivery is uncertain; do not retry automatically."
+                    )
+                schedule.append({"delay": offset, "duration": blast_seconds})
+            return {
+                **receipt,
+                "blasts": blasts,
+                "blast_seconds": blast_seconds,
+                "pause_seconds": pause_seconds,
+                "schedule": schedule,
+                "note": (
+                    "SIMULATED horn/whistle pattern; audible execution is not confirmed."
+                    if receipt["status"] == "simulated"
+                    else "Horn/whistle pattern queued; audible execution is not confirmed."
+                ),
+            }
 
         @control
         async def set_railroad_speed(

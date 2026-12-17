@@ -53,8 +53,13 @@ def sound_lighting_intent(text):
                 return None
             args = {"variant": "grade_crossing" if crossing else "one"}
             if count != 1:
-                args["timing"] = {"repeat": count}
-            return "blow_engine_horn", args, name.capitalize(), owner
+                args["blasts"] = count
+            return (
+                "blow_engine_horn",
+                args,
+                name.capitalize() + (f" ({count} blasts)" if count > 1 else ""),
+                owner,
+            )
     light = None
     if match := re.fullmatch(rf"turn ({_STATE}) (.+)", text):
         state, light = match.groups()

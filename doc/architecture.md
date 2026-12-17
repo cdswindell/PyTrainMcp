@@ -318,7 +318,13 @@ user's console, not inferred from offline test speed.
 `ai.fast_sounds_lights` parses complete horn/whistle and lighting intents and
 returns a literal owner slot to the shared local planner. The existing selected
 or named-target binder then applies the same resolution and execution pipeline.
-Sound repetitions are a single `blow_engine_horn` call with native timing.
+Distinct horn blasts use a single `blow_engine_horn(blasts=N)` call. The server
+schedules one native send per burst with explicit duration and start offset,
+leaving a quiet gap between bursts. Upstream `repeat` alone queues copies at the
+same delay and remains available for low-level packet repetition. Multiple blasts
+reject custom timing and crossing/quilling/cycle variants before scheduling.
+Each burst retains the backend's exact-ID/runtime/protocol checks. Partial
+scheduling failure is reported as uncertain; no local/model retry occurs.
 Crossing sequences reject repetition locally. Lighting words map to semantic
 catalog IDs only when the requested variant is present; protocol enforcement
 stays in the backend. No general headlight, toggle, flash or pulse behavior is
