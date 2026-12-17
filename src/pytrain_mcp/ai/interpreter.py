@@ -15,7 +15,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from ..identity import normalize_bt_id, resolve_identity
-from .fast_controls import broadcast_shutdown_arguments, local_control
+from .fast_controls import broadcast_shutdown_arguments, broadcast_stop_arguments, local_control
 from .fast_plans import layout_identity
 from .models import (
     AIError,
@@ -28,6 +28,7 @@ from .models import (
     ToolOutput,
     ToolSpec,
 )
+from .tool_policy import BROADCAST_TOOLS
 from .tool_policy import WRITE_TOOLS as _WRITE_TOOLS
 
 # Deliberately allow only the current layout tools. Future administrative or
@@ -69,6 +70,10 @@ to act. For an explicit direction request use set_engine_direction; the native
 command handles stopping. Do not require reported speed zero or insert a separate
 stop or speed command unless explicitly requested. Never infer an unrequested
 reversal. Numeric speed is in speed steps, not mph; use named speeds as named.
+Use stop_all_engines only for an explicit standalone layout-wide stop request,
+such as "stop all engines". It broadcasts speed zero and preempts ramps; it is
+not shutdown, HALT, layout power or a request to change RPM. Never infer a global
+stop from an individual target, subset, question or conditional/compound request.
 Use shutdown_all_engines only for an explicit layout-wide shutdown request,
 such as "shutdown all engines". It broadcasts immediate shutdown to Legacy and
 TMCC/CAB-1 engines. Never use it for an individual engine, a subset of the roster,
@@ -627,6 +632,11 @@ class CommandInterpreter:
             )
 
         broadcast_request = broadcast_shutdown_arguments(command)
+        broadcast_tool = "shutdown_all_engines" if broadcast_request is not None else None
+        if broadcast_request is None:
+            broadcast_request = broadcast_stop_arguments(command)
+            if broadcast_request is not None:
+                broadcast_tool = "stop_all_engines"
         initialization_stage = "discover MCP tools"
         try:
             tools = await measured("MCP discovery/state/control", self._discover())
@@ -745,23 +755,28 @@ class CommandInterpreter:
                     if (
                         broadcast_request is not None
                         and not invocation.read_only
-                        and invocation.name != "shutdown_all_engines"
+                        and invocation.name != broadcast_tool
                     ):
                         raise ValueError(
-                            "A shutdown-all request authorizes only the shutdown broadcast."
+                            "This global request authorizes only its matching broadcast."
                         )
-                    if invocation.name == "shutdown_all_engines":
+                    if invocation.name in BROADCAST_TOOLS:
                         selected_protocols = {
                             "tmcc" if protocol == "cab-1" else protocol
                             for protocol in invocation.arguments["protocols"]
                         }
                         if (
                             broadcast_request is None
+                            or invocation.name != broadcast_tool
                             or selected_protocols != {"legacy", "tmcc"}
-                            or invocation.arguments.get("sequence") != "immediate"
+                            or (
+                                invocation.name == "shutdown_all_engines"
+                                and invocation.arguments.get("sequence") != "immediate"
+                            )
                         ):
                             raise ValueError(
-                                "An explicit standalone layout-wide immediate shutdown is required."
+                                "An explicit standalone request for the matching "
+                                "global operation is required."
                             )
                     if invocation.call_id in call_ids:
                         raise ValueError("Duplicate call ID.")
@@ -769,7 +784,7 @@ class CommandInterpreter:
                     if not invocation.read_only:
                         key = (
                             invocation.name
-                            if invocation.name == "shutdown_all_engines"
+                            if invocation.name in BROADCAST_TOOLS
                             else invocation.name + json.dumps(invocation.arguments, sort_keys=True)
                         )
                         if key in writes:
@@ -904,11 +919,12 @@ class CommandInterpreter:
                             await verify_layout(invocation)
                         except AIError as exc:
                             return finish("blocked", str(exc))
-                if invocation.name == "shutdown_all_engines":
-                    # An approved broadcast attempt invalidates startup assumptions
-                    # even if delivery is subsequently uncertain.
-                    self._started_targets.clear()
+                if invocation.name in BROADCAST_TOOLS:
                     self._last_control_target = None
+                    if invocation.name == "shutdown_all_engines":
+                        # Stop does not mean shutdown: retain startup submissions
+                        # for stop-all, but invalidate them for shutdown attempts.
+                        self._started_targets.clear()
                 try:
                     result = await asyncio.wait_for(
                         measured(
@@ -962,7 +978,7 @@ class CommandInterpreter:
                 events.append(ToolExecution(invocation, status, data))
                 if not invocation.read_only:
                     controlled.append(snapshot)
-                    if snapshot is not None or invocation.name == "shutdown_all_engines":
+                    if snapshot is not None or invocation.name in BROADCAST_TOOLS:
                         applied.append((invocation.name, snapshot, status))
                 if invocation.name == "resolve_engine" and not data.get("selected"):
                     candidates = [

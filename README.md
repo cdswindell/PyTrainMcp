@@ -277,6 +277,10 @@ dialog completion. See [compound examples](doc/voice.md#compound-fast-requests).
 TMCC/CAB-1 engine broadcast, without a default confirmation prompt in interactive
 `-write` mode. It requires no engine selection; `-confirm-all` still asks.
 Physical shutdown is not confirmed by submission.
+`Stop all engines` likewise uses a standalone no-prompt fast broadcast in
+interactive `-write` mode. It sends native speed zero and preempts ramps without
+shutdown or HALT; actual stopping is not confirmed by submission. See
+[stop-all details](doc/voice.md#stop-all-engines).
 
 `-write` enables controls. Only speed increases, or positive speed changes that
 cannot be classified, prompt in interactive sessions. Other available controls,

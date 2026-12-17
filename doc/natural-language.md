@@ -345,6 +345,12 @@ engine request. Broadcasts in compound requests are not enabled. Read-only and
 backend checks remain; a queued receipt does not prove physical execution.
 See [shutdown-all behavior](voice.md#compound-fast-requests).
 
+`Stop all engines` is also a standalone no-prompt fast control in interactive
+`-write` mode. It sends the existing Legacy/TMCC engine speed-zero broadcast and
+preempts ramps without shutdown or HALT. It needs no selected engine, keeps
+startup submissions, and retains authorization, explicit global intent and
+uncertain-delivery checks. See [stop-all behavior](voice.md#stop-all-engines).
+
 ## Startup and shutdown dialogue
 
 "Start up silently" and "shut her down silently" request the native immediate

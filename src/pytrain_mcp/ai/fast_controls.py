@@ -8,6 +8,7 @@ from .fast_driving import driving_intent
 from .fast_plans import PreparedControls, plan_scope
 from .fast_sounds_lights import sound_lighting_intent
 from .models import AIError, CommandContext, ModelTurn, ToolCall
+from .tool_policy import BROADCAST_TOOLS
 
 _MODIFIER = r"silently|without dialog(?:ue)?|without announcements|immediate(?:ly)?|delayed"
 _SPEED = r"[0-9]{1,3}|stop_hold|roll|slow|restricted|medium|limited|normal|highball"
@@ -24,6 +25,17 @@ def broadcast_shutdown_arguments(command):
         rf"(?:(?:shut down|shutdown) {target}|shut {target} down)(?: (?:{modifier}))?", text
     ):
         return {"protocols": ["legacy", "tmcc"], "sequence": "immediate"}
+    return None
+
+
+def broadcast_stop_arguments(command):
+    """Native speed-zero broadcast only for a complete explicit global stop."""
+    text = " ".join(command.casefold().strip().split()).rstrip(".!?")
+    text = re.sub(r"^(?:(?:can|could|would) you (?:please )?|please )", "", text)
+    text = re.sub(r",? please$", "", text)
+    target = r"(?:all(?: the| my)? (?:engines|locomotives)|every (?:engine|locomotive))"
+    if re.fullmatch(rf"stop {target}(?: immediately| now)?", text):
+        return {"protocols": ["legacy", "tmcc"]}
     return None
 
 
@@ -89,6 +101,8 @@ def _single_control(command: str, context: CommandContext | None):
     text = re.sub(r",? please$", "", text)
     if arguments := broadcast_shutdown_arguments(command):
         return LocalControlSession("shutdown_all_engines", arguments, "Shutdown all engines")
+    if arguments := broadcast_stop_arguments(command):
+        return LocalControlSession("stop_all_engines", arguments, "Stop all engines")
     if match := re.fullmatch(
         r"(?:(?:set|throw) )?(?:the )?(?:switch|turnout) #?([0-9]{1,2}) "
         r"(?:to )?(thru|through|straight|out|diverge|diverging)",
@@ -183,7 +197,7 @@ def local_control(command: str, context: CommandContext | None):
         plan = _single_control(clause, virtual)
         if plan is None:
             return None
-        if plan.tool == "shutdown_all_engines" and len(clauses) != 1:
+        if plan.tool in BROADCAST_TOOLS and len(clauses) != 1:
             return None  # Broadcast is a standalone request, never an inferred clause.
         scope = plan_scope(plan)
         plan.inherit = scope in ("engine", "train") and plan.resolution is None
@@ -316,14 +330,15 @@ class LocalControlSession:
             return ModelTurn(calls=(ToolCall("local-control", self.tool, json.dumps(self.args)),))
         if len(outputs) != 1 or outputs[0].output.get("status") not in ("submitted", "simulated"):
             raise AIError("The local control did not return a recognized receipt.")
-        if self.tool == "shutdown_all_engines":
+        if self.tool in BROADCAST_TOOLS:
+            operation = "Shutdown-all" if self.tool == "shutdown_all_engines" else "Stop-all"
             if outputs[0].output["status"] == "simulated":
                 return ModelTurn(
-                    "Shutdown-all broadcast simulated for Legacy and TMCC/CAB-1 engines. "
+                    f"{operation} broadcast simulated for Legacy and TMCC/CAB-1 engines. "
                     "No physical command was sent."
                 )
             return ModelTurn(
-                "Shutdown-all broadcast queued for Legacy and TMCC/CAB-1 engines. "
+                f"{operation} broadcast queued for Legacy and TMCC/CAB-1 engines. "
                 "Physical execution is not confirmed."
             )
         target = f"{self.args['scope']} {self.args['tmcc_id']}"

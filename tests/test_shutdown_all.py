@@ -130,7 +130,7 @@ def test_model_can_submit_explicit_global_shutdown_with_fast_controls_disabled()
     assert result.status == "completed" and result.model_requests == 2
     names = {tool.name for tool in provider.requests[0][2]}
     assert "shutdown_all_engines" in names
-    assert "stop_all_engines" not in names
+    assert "stop_all_engines" in names
     assert backend.events[0]["sequence"] == "immediate"
 
 

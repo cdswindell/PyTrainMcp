@@ -12,6 +12,7 @@ WRITE_TOOLS = frozenset(
         "start_engine",
         "shutdown_engine",
         "shutdown_all_engines",
+        "stop_all_engines",
         "set_engine_momentum",
         "set_train_brake",
         "control_engine_function",
@@ -24,3 +25,5 @@ WRITE_TOOLS = frozenset(
         "control_accessory",
     }
 )
+
+BROADCAST_TOOLS = frozenset({"shutdown_all_engines", "stop_all_engines"})

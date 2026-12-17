@@ -5,6 +5,7 @@ import json
 from ..backend import BackendError
 from ..catalog import resolve_command
 from .models import AIError, CommandContext, ModelTurn, ToolCall
+from .tool_policy import BROADCAST_TOOLS
 
 
 def layout_identity(data, scope, address):
@@ -21,9 +22,11 @@ def layout_identity(data, scope, address):
 
 
 def plan_scope(plan):
-    return {"set_switch": "switch", "fire_route": "route", "shutdown_all_engines": "broadcast"}.get(
-        plan.tool
-    ) or (plan.resolution["scope"] if plan.resolution is not None else plan.args["scope"])
+    if plan.tool in BROADCAST_TOOLS:
+        return "broadcast"
+    return {"set_switch": "switch", "fire_route": "route"}.get(plan.tool) or (
+        plan.resolution["scope"] if plan.resolution is not None else plan.args["scope"]
+    )
 
 
 class PreparedControls:

@@ -203,8 +203,8 @@ using `-voice-timings`. No real-layout latency target has been established yet.
 | Unclear/ambiguous named target in a recognized local command | Clarify; no write or model retry |
 
 The fast path does not add fuzzy names, general scheduling,
-background automation or execution of partial transcripts. Only explicit shutdown-all
-is exposed as a broadcast; other broadcast/programming tools remain outside the
+background automation or execution of partial transcripts. Explicit stop-all and shutdown-all
+are exposed as broadcasts; other broadcast/programming tools remain outside the
 interpreter's current control allowlist.
 Relative driving adjustments and couplers are possible future local additions.
 Streaming transcription and Deck input handling address separate parts of voice
@@ -363,7 +363,7 @@ Read-only/noninteractive and backend connection/runtime checks still apply.
 The model may use the tool only when the full current request explicitly asks for
 a standalone layout-wide shutdown; subset/individual/question/conditional and
 compound requests cannot select this broadcast. It cannot add other writes or
-repeat the broadcast under the same request. Other global tools remain unexposed.
+repeat the broadcast under the same request. Other global tools remain unexposed; stop-all is described below.
 
 A submitted or uncertain broadcast invalidates remembered startup submissions and
 last-control assumptions. Physical shutdown is not confirmed and failures never
@@ -372,3 +372,25 @@ retry automatically. For a broadcast inside a compound, ask separately instead.
 A timing line showing `preflight path | model requests: 0` means interpretation
 never started. Initialization diagnostics identify the stage and exception class
 without exposing exception payloads.
+
+
+## Stop all engines
+
+Say `stop all engines`, `stop all the engines`, `stop all my locomotives now`,
+or `stop every engine immediately`. This is an explicit standalone fast command
+with zero interpretation-model requests and no default confirmation prompt in
+interactive `-write` mode. `-confirm-all` remains an explicit strict override;
+read-only, terminal and backend runtime checks still apply.
+
+It uses the existing native engine-address 99 speed-zero broadcast for Legacy
+and TMCC/CAB-1 and preempts active engine/train ramps. It does not send shutdown,
+HALT, layout-power or a separate RPM command. A selected engine or roster record
+for address 99 is not required. The receipt confirms submission, not physical
+stopping; delivery failures are uncertain and never automatically retried.
+
+Stop-all clears the individual last-control reference but preserves startup
+submissions, since stopped engines have not necessarily shut down. Shutdown-all
+continues to invalidate startup assumptions. The model cannot interchange stop
+and shutdown, infer either broadcast from a subset/question, add unrelated
+writes, or repeat the broadcast under the same request. Global broadcasts remain
+standalone; compound requests containing them are not fast-path controls.
