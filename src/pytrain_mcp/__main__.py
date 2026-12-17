@@ -28,23 +28,32 @@ def _timeout(value: str) -> float:
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
+        add_help=False,
         prog="pytrain-mcp",
         description="Model Context Protocol server for PyTrain (stdio transport).",
     )
+    parser.add_argument(
+        "-h", "-help", "--help", action="help", help="Show this help message and exit."
+    )
     add_connection_options(parser, require_mode=True)
     parser.add_argument(
+        "-startup-timeout",
         "--startup-timeout",
         type=_timeout,
         default=30.0,
         metavar="SECONDS",
         help="Maximum wait for PyTrain startup and initial synchronization (default: 30).",
     )
-    parser.add_argument("--write", action="store_true", help="Enable layout control tools.")
+    parser.add_argument(
+        "-write", "--write", action="store_true", help="Enable layout control tools."
+    )
     try:
         installed_version = version("pytrain-mcp")
     except PackageNotFoundError:
         installed_version = "development"
-    parser.add_argument("--version", action="version", version=f"%(prog)s {installed_version}")
+    parser.add_argument(
+        "-version", "--version", action="version", version=f"%(prog)s {installed_version}"
+    )
     return finalize_connection_options(parser, parser.parse_args(argv), default_client=False)
 
 

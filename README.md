@@ -50,7 +50,10 @@ Package installations keep native support in the optional `native` extra.
 
 If you have installed a built PyTrainMcp package into your environment, use
 the equivalent `pytrain-chat` and `pytrain-mcp` console commands instead.
-The same options and behavior apply to both launch forms.
+The same options and behavior apply to both launch forms. All named options
+accept a single dash (`-write`, `-demo`, `-trace`, `-model`, `-help`, etc.);
+existing double-dash forms also work. For example, use
+`cli/pytrain-chat.py -write -engine 37 -trace`.
 
 A demo server can be launched by an MCP host using:
 
@@ -380,7 +383,9 @@ PyTrain is installed. These read tools work without `--write`; they describe
 capabilities without authorizing or sending a command.
 
 `resolve_engine(query=..., tmcc_id=..., scope=...)` reports selected/candidate
-records and identity evidence without sending commands. Exact TMCC IDs always
+records and identity evidence without sending commands. Descriptive queries
+such as "Amtrak switcher" match name/number words together with reported engine
+type/class; they never infer missing types from model names. Exact TMCC IDs always
 win. Engine/train snapshots expose `bt_id` plus `bt_id_status`; this is PyTrain's
 16-bit Bluetooth identifier, not a TMCC address or a guaranteed global hardware
 identity. Zero/FFFF, missing, null, invalid, and unknown IDs stay distinguishable.

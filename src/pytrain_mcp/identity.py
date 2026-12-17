@@ -48,6 +48,24 @@ def _text(value: Any, *, number: bool = False) -> str:
     return str(int(normalized)) if number and normalized.isdecimal() else normalized
 
 
+def _matches_query(row: dict[str, Any], term: str) -> bool:
+    identity = [_text(row.get(field)) for field in ("road_name", "road_number")]
+    if any(term in value for value in identity):
+        return True
+    # Combine exact words from a name/number and reported equipment metadata.
+    # No model-name lookup, fuzzy spelling, ID inference, or assumed type.
+    tokens = set(re.findall(r"[^\W_]+", term))
+    name_tokens = set(re.findall(r"[^\W_]+", " ".join(identity)))
+    description = " ".join(_text(row.get(field)) for field in ("engine_type", "engine_class"))
+    type_tokens = set(re.findall(r"[^\W_]+", description))
+    return (
+        len(tokens) >= 2
+        and bool(tokens & name_tokens)
+        and bool(tokens & type_tokens)
+        and tokens <= name_tokens | type_tokens
+    )
+
+
 def _conflicts(rows: list[dict[str, Any]]) -> bool:
     return any(
         len({normalized for row in rows if (normalized := _text(row.get(field), number=number))})
@@ -65,7 +83,8 @@ def resolve_identity(
 ) -> dict[str, Any]:
     """Resolve snapshots without sending a command or guessing missing identities.
 
-    Explicit TMCC IDs win. A name match may expand to records sharing a known
+    Explicit TMCC IDs win. Descriptions combine name/number words with reported
+    engine type/class words only. A match may expand to records sharing a known
     Bluetooth ID; conflicting metadata or multiple distinct identities require
     caller clarification. Prefer a sole four-digit address only within a
     consistent Bluetooth-correlated group. Missing IDs never correlate records.
@@ -87,11 +106,7 @@ def resolve_identity(
             "identity_groups": [],
         }
     term = _text(query)
-    matches = [
-        row
-        for row in scoped
-        if term and any(term in _text(row.get(field)) for field in ("road_name", "road_number"))
-    ]
+    matches = [row for row in scoped if term and _matches_query(row, term)]
     bt_ids = {bt for row in matches if (bt := normalize_bt_id(row.get("bt_id")))}
     candidates = [
         row for row in scoped if row in matches or (normalize_bt_id(row.get("bt_id")) in bt_ids)

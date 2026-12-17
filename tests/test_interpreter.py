@@ -274,3 +274,35 @@ def test_unknown_write_receipt_stops_utterance():
             assert len(provider.outputs) == 1
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("approve", [False, True])
+def test_amtrak_switcher_startup_resolves_metadata_before_approval(approve):
+    demo = DemoBackend()
+    demo._rows["engine"] = [
+        {
+            "scope": "engine",
+            "tmcc_id": address,
+            "road_name": "Amtrak SW1",
+            "road_number": "0737",
+            "bt_id": "ABCD",
+            "engine_type": "Diesel switcher",
+            "control": "legacy",
+            "speed": 0,
+        }
+        for address in (37, 737)
+    ]
+    provider = ScriptedProvider(
+        ModelTurn(calls=(call("resolve_engine", {"query": "Amtrak switcher"}),)),
+        ModelTurn(calls=(call("start_engine", {"tmcc_id": 737}, "start"),)),
+        ModelTurn("Startup submitted."),
+    )
+    approval = AsyncMock(return_value=approve)
+    result, demo = asyncio.run(
+        run(provider, "Start up my Amtrak switcher", demo=demo, write=True, approve=approval)
+    )
+    assert result.status == ("completed" if approve else "blocked")
+    assert result.executions[0].output["selected"]["tmcc_id"] == 737
+    approval.assert_awaited_once()
+    assert approval.call_args.args[0].arguments["tmcc_id"] == 737
+    assert len(demo.events) == (1 if approve else 0)

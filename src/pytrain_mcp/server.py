@@ -301,6 +301,8 @@ def create_server(
     ) -> dict[str, Any]:
         """Resolve identity with exact-ID precedence and corroborated Bluetooth evidence.
 
+        Queries can combine road name/number with reported engine type/class,
+        e.g. "Amtrak switcher". Unknown types are not inferred from model names.
         Ambiguous results select no target and send no commands.
         """
         from .identity import resolve_identity

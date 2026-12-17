@@ -118,3 +118,46 @@ def test_native_snapshot_copies_only_normalized_bluetooth_metadata():
             await backend.aclose()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("engine_type", ["Diesel switcher", "diesel_switcher", "DIESEL SWITCHER"])
+def test_descriptive_query_combines_name_and_reported_type(engine_type):
+    switcher = dict(row(737, "ABCD"), engine_type=engine_type)
+    diesel = dict(row(41, "2222", name="Amtrak E8", number="0410"), engine_type="Diesel")
+    result = resolve_identity([switcher, diesel], query="Amtrak switcher")
+    assert result["selected"] == switcher
+    assert result["status"] == "unique"
+
+
+def test_descriptive_query_preserves_bluetooth_correlation_and_exact_id():
+    roster = [
+        dict(row(37, "ABCD"), engine_type="Diesel switcher"),
+        dict(row(737, "ABCD"), engine_type="Diesel switcher"),
+    ]
+    assert resolve_identity(roster, query="Amtrak switcher")["selected"]["tmcc_id"] == 737
+    assert (
+        resolve_identity(roster, query="Amtrak switcher", tmcc_id=37)["selected"]["tmcc_id"] == 37
+    )
+    unverified = [dict(item, bt_id=None) for item in roster]
+    assert resolve_identity(unverified, query="Amtrak switcher")["selected"] is None
+
+
+def test_descriptive_query_keeps_multiple_distinct_switchers_ambiguous():
+    roster = [
+        dict(row(37, "1111"), engine_type="Diesel switcher"),
+        dict(row(38, "2222", name="Amtrak SW8", number="0038"), engine_type="Diesel switcher"),
+    ]
+    result = resolve_identity(roster, query="Amtrak switcher")
+    assert result["status"] == "ambiguous" and result["selected"] is None
+    assert len(result["candidates"]) == 2
+
+
+@pytest.mark.parametrize(
+    "query", ["Amtrak switcher", "Amtrak swticher", "Amtrak steam switcher", "Amtrak 1234 switcher"]
+)
+def test_descriptive_query_never_guesses_missing_terms_or_type(query):
+    roster = [row(37, "1234")]
+    assert resolve_identity(roster, query=query)["status"] == "missing"
+    roster[0]["engine_type"] = "Diesel switcher"
+    if query != "Amtrak switcher":
+        assert resolve_identity(roster, query=query)["status"] == "missing"

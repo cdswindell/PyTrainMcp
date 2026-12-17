@@ -5,10 +5,11 @@ import argparse
 
 def add_connection_options(parser: argparse.ArgumentParser, *, require_mode: bool) -> None:
     modes = parser.add_mutually_exclusive_group(required=require_mode)
-    modes.add_argument("--demo", action="store_true", help="Use a simulated layout.")
+    modes.add_argument("-demo", "--demo", action="store_true", help="Use a simulated layout.")
     modes.add_argument(
         "-client",
         "--client",
+        "-discover",
         "--discover",
         dest="discover",
         action="store_true",

@@ -21,6 +21,20 @@ No editable install of PyTrainMcp is required. If using an installed package,
 substitute the `pytrain-chat` command for `python cli/pytrain-chat.py` in
 all examples. Both entry points accept the same arguments.
 
+Every named option accepts a single dash, including `-demo`, `-write`, `-model`,
+`-ai-timeout`, `-startup-timeout`, `-command`, `-history-turns`, `-trace`,
+`-engine`, `-train`, and `-help` (or `-h`). Existing double-dash forms remain
+supported. For example:
+
+```bash
+cli/pytrain-chat.py -write -engine 37 -trace
+cli/pytrain-chat.py -demo -command "Which engines are in the roster?"
+```
+
+Connection options also support `-client`, `-discover`, `-server`, `-base`,
+`-ser2`, `-echo`, and `-debug`. The standalone MCP launcher follows the same
+convention for its options, including `-write`, `-startup-timeout` and `-version`.
+
 1. Create an API project and API key at [OpenAI API keys](https://platform.openai.com/api-keys).
    Enable API billing if needed; API usage is billed independently of ChatGPT.
 2. Put your key into the process environment as `OPENAI_API_KEY` (prefer your
@@ -140,6 +154,12 @@ include roster data repeated in answers; use `/clear` or disable history when
 you do not want that context sent. Existing provider data policies still apply.
 One-shot commands start with empty history, and separate interpreter instances
 do not share it.
+
+Descriptive control targets such as "Amtrak switcher" can combine road-name
+words with the roster's reported engine type/class. This does not infer equipment
+types from model names: missing metadata or multiple distinct matching identities
+requires clarification. Corroborated Bluetooth identity grouping and exact TMCC
+ID precedence still apply. A resolved target still requires live-write approval.
 
 ## Connect to the real layout
 

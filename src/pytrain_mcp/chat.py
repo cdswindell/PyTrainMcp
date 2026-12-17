@@ -32,18 +32,35 @@ def _id(value: str) -> int:
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="pytrain-chat", description="Interpret model railroad commands via local PyTrain MCP."
+        add_help=False,
+        prog="pytrain-chat",
+        description="Interpret model railroad commands via local PyTrain MCP.",
+    )
+    parser.add_argument(
+        "-h", "-help", "--help", action="help", help="Show this help message and exit."
     )
     add_connection_options(parser, require_mode=False)
     parser.epilog = "With no connection options, discover an existing PyTrain server (client mode)."
     parser.add_argument(
-        "--write", action="store_true", help="Enable writes; live writes require approval."
+        "-write",
+        "--write",
+        action="store_true",
+        help="Enable writes; live writes require approval.",
     )
-    parser.add_argument("--model", help="Override PYTRAIN_MCP_MODEL and the default model.")
-    parser.add_argument("--ai-timeout", type=_timeout, default=45.0, metavar="SECONDS")
-    parser.add_argument("--startup-timeout", type=_timeout, default=30.0, metavar="SECONDS")
-    parser.add_argument("--command", metavar="TEXT", help="Process one command, then exit.")
     parser.add_argument(
+        "-model", "--model", help="Override PYTRAIN_MCP_MODEL and the default model."
+    )
+    parser.add_argument(
+        "-ai-timeout", "--ai-timeout", type=_timeout, default=45.0, metavar="SECONDS"
+    )
+    parser.add_argument(
+        "-startup-timeout", "--startup-timeout", type=_timeout, default=30.0, metavar="SECONDS"
+    )
+    parser.add_argument(
+        "-command", "--command", metavar="TEXT", help="Process one command, then exit."
+    )
+    parser.add_argument(
+        "-history-turns",
         "--history-turns",
         type=int,
         choices=range(21),
@@ -51,10 +68,16 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         metavar="N",
         help="Remember up to N query exchanges (0–20; default 6; 0 disables history).",
     )
-    parser.add_argument("--trace", action="store_true", help="Show local MCP calls and results.")
+    parser.add_argument(
+        "-trace", "--trace", action="store_true", help="Show local MCP calls and results."
+    )
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument("--engine", type=_id, metavar="TMCC_ID", help="Set the selected engine.")
-    selection.add_argument("--train", type=_id, metavar="TMCC_ID", help="Set the selected train.")
+    selection.add_argument(
+        "-engine", "--engine", type=_id, metavar="TMCC_ID", help="Set the selected engine."
+    )
+    selection.add_argument(
+        "-train", "--train", type=_id, metavar="TMCC_ID", help="Set the selected train."
+    )
     return finalize_connection_options(parser, parser.parse_args(argv), default_client=True)
 
 
