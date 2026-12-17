@@ -39,10 +39,18 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--write", action="store_true", help="Enable writes; live writes require approval."
     )
-    parser.add_argument("--model", default=os.environ.get("PYTRAIN_MCP_MODEL") or DEFAULT_MODEL)
+    parser.add_argument("--model", help="Override PYTRAIN_MCP_MODEL and the default model.")
     parser.add_argument("--ai-timeout", type=_timeout, default=45.0, metavar="SECONDS")
     parser.add_argument("--startup-timeout", type=_timeout, default=30.0, metavar="SECONDS")
     parser.add_argument("--command", metavar="TEXT", help="Process one command, then exit.")
+    parser.add_argument(
+        "--history-turns",
+        type=int,
+        choices=range(21),
+        default=6,
+        metavar="N",
+        help="Remember up to N query exchanges (0–20; default 6; 0 disables history).",
+    )
     parser.add_argument("--trace", action="store_true", help="Show local MCP calls and results.")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--engine", type=_id, metavar="TMCC_ID", help="Set the selected engine.")
@@ -108,7 +116,8 @@ async def _approve_demo(_invocation: ToolInvocation) -> bool:
 
 _HELP = (
     "Enter a natural-language command or question. /engine ID, /train ID, "
-    "/clear, /help or /quit. Each line is independent, except the selected component."
+    "/clear, /help or /quit (also quit or q). "
+    "Query follow-ups use recent history; /clear forgets history and selection."
 )
 
 
@@ -169,13 +178,14 @@ async def _console(args, interpreter):
             return 0
         if not text:
             continue
-        if text == "/quit":
+        if text.casefold() in {"/quit", "quit", "q"}:
             return 0
         if text == "/help":
             print(_HELP)
         elif text.startswith("/"):
             try:
                 context = _selection(text)
+                interpreter.clear_history()
             except ValueError as exc:
                 print(str(exc), file=sys.stderr)
         else:
@@ -185,6 +195,7 @@ async def _console(args, interpreter):
 async def _run(args, *, source_launcher: Path | None = None):
     provider = OpenAIProvider(model=args.model, timeout=args.ai_timeout)
     try:
+        await provider.check_model()
         print(
             f"{'SIMULATED DEMO' if args.demo else 'LIVE LAYOUT'} | "
             f"{'write enabled' if args.write else 'read-only'} | model {args.model}",
@@ -201,15 +212,35 @@ async def _run(args, *, source_launcher: Path | None = None):
                 demo=args.demo,
                 approve=_approve_demo if args.demo else _approve_live,
                 model_timeout=args.ai_timeout,
+                history_turns=args.history_turns,
             )
             return await _console(args, interpreter)
     finally:
         await provider.aclose()
 
 
+def _load_env(*, source_launcher: Path | None = None) -> None:
+    # Select exactly one file; never search parent directories or the host's
+    # package installation. The standalone MCP server does not load this file.
+    directory = source_launcher.resolve().parents[1] if source_launcher else Path.cwd()
+    path = directory / ".env"
+    if not path.is_file():
+        return
+    try:
+        from dotenv import load_dotenv
+    except ImportError:
+        raise AIError(
+            "Loading .env requires pip install -r requirements.txt from the checkout, "
+            "or the openai package extra with a package installation."
+        ) from None
+    load_dotenv(dotenv_path=path, override=False, interpolate=False)
+
+
 def main(argv: list[str] | None = None, *, source_launcher: Path | None = None) -> int:
     args = _parse_args(argv)
     try:
+        _load_env(source_launcher=source_launcher)
+        args.model = args.model or os.environ.get("PYTRAIN_MCP_MODEL") or DEFAULT_MODEL
         return asyncio.run(_run(args, source_launcher=source_launcher))
     except KeyboardInterrupt:
         print("Cancelled. Check layout state if a live command was in progress.", file=sys.stderr)

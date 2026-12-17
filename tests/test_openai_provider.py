@@ -127,7 +127,7 @@ def test_installed_openai_sdk_http_contract():
                 "id": "resp_test",
                 "object": "response",
                 "created_at": 0,
-                "model": "gpt-5-mini",
+                "model": "gpt-6.1-terra",
                 "status": "completed",
                 "output": output,
                 "parallel_tool_calls": False,
@@ -155,5 +155,97 @@ def test_installed_openai_sdk_http_contract():
         assert json.loads(requests[1]["input"][-1]["output"])["component"]["speed"] == 0
         assert len(requests[0]["tools"]) == 15
         assert requests[0]["store"] is False
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "status,code,expected",
+    [
+        (401, None, "Authentication failed"),
+        (403, None, "Access denied"),
+        (404, None, "Resource unavailable"),
+        (429, "insufficient_quota", "billing and credits"),
+        (429, None, "API limit reached"),
+        (400, None, "Request rejected"),
+        (500, "private-server-code", "Check API credentials"),
+    ],
+)
+def test_request_diagnostics_do_not_expose_error_body(status, code, expected):
+    error = RuntimeError("secret-key and private roster data")
+    error.status_code = status
+    error.code = code
+    client = SimpleNamespace(responses=SimpleNamespace(create=AsyncMock(side_effect=error)))
+    provider = OpenAIProvider(client=client)
+    with pytest.raises(AIError, match=expected) as caught:
+        asyncio.run(provider.session("test", "test", (TOOL,)).next(()))
+    assert "secret-key" not in str(caught.value)
+    assert "private" not in str(caught.value)
+
+
+@pytest.mark.parametrize("status", [200, 401, 403, 404, 429, 500])
+def test_model_preflight_sdk_contract_without_inference(status):
+    if os.environ.get("PYTRAIN_MCP_REQUIRE_OPENAI_TESTS") == "1":
+        import openai
+    else:
+        openai = pytest.importorskip("openai")
+    import httpx
+
+    requests = []
+
+    def reply(request):
+        requests.append(request)
+        if status == 200:
+            body = {"id": "configured-model", "object": "model", "created": 0, "owned_by": "openai"}
+        else:
+            body = {
+                "error": {
+                    "message": "secret-key private roster",
+                    "type": "api_error",
+                    "code": "model_not_found" if status == 404 else None,
+                }
+            }
+        return httpx.Response(status, json=body)
+
+    async def exercise():
+        async with openai.AsyncOpenAI(
+            api_key="fake-key",
+            max_retries=0,
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(reply)),
+        ) as client:
+            provider = OpenAIProvider(model="configured-model", client=client)
+            if status == 200:
+                await provider.check_model()
+            else:
+                with pytest.raises(AIError) as caught:
+                    await provider.check_model()
+                message = str(caught.value)
+                assert "configured-model" in message
+                assert "--model MODEL" in message
+                assert "PYTRAIN_MCP_MODEL" in message
+                assert "No layout connection was opened" in message
+                assert "secret-key" not in message and "private roster" not in message
+
+    asyncio.run(exercise())
+    assert len(requests) == 1
+    assert requests[0].method == "GET"
+    assert requests[0].url.path == "/v1/models/configured-model"
+    assert requests[0].content == b""
+
+
+def test_model_preflight_timeout_is_bounded_without_retry():
+    async def exercise():
+        async def never_returns(*args):
+            await asyncio.Event().wait()
+
+        retrieve = AsyncMock(side_effect=never_returns)
+        provider = OpenAIProvider(
+            model="configured-model",
+            timeout=0.001,
+            client=SimpleNamespace(models=SimpleNamespace(retrieve=retrieve)),
+        )
+        with pytest.raises(AIError, match="timed out"):
+            await provider.check_model()
+        retrieve.assert_awaited_once_with("configured-model")
 
     asyncio.run(exercise())

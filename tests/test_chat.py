@@ -1,14 +1,14 @@
 """Console options and demo integration using a scripted AI provider."""
 
 import asyncio
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from test_interpreter import ScriptedProvider, call
 
 from pytrain_mcp import chat
 from pytrain_mcp.__main__ import _parse_args as parse_mcp_args
-from pytrain_mcp.ai.models import ModelTurn, ToolInvocation
+from pytrain_mcp.ai.models import AIError, ModelTurn, ToolInvocation
 from pytrain_mcp.native import NativeBackend
 
 
@@ -110,8 +110,13 @@ def test_confirm_live_exact_command(monkeypatch, answer, expected, capsys):
     assert "blow_engine_horn" in capsys.readouterr().err
 
 
-def test_demo_console_one_shot_with_trace(monkeypatch, capsys):
+def test_demo_console_one_shot_with_trace(monkeypatch, capsys, tmp_path):
+    monkeypatch.chdir(tmp_path)
+
     class Provider(ScriptedProvider):
+        async def check_model(self):
+            self.checked = True
+
         async def aclose(self):
             self.closed = True
 
@@ -120,6 +125,13 @@ def test_demo_console_one_shot_with_trace(monkeypatch, capsys):
         ModelTurn("Simulated momentum setting."),
     )
     monkeypatch.setattr(chat, "OpenAIProvider", lambda **kwargs: provider)
+    target = chat._target
+
+    def checked_target(*args, **kwargs):
+        assert provider.checked
+        return target(*args, **kwargs)
+
+    monkeypatch.setattr(chat, "_target", checked_target)
     assert (
         chat.main(
             ["--demo", "--write", "--trace", "--engine", "60", "--command", "Set momentum to five."]
@@ -141,3 +153,76 @@ def test_console_selection_commands():
     assert chat._selection("/clear") is None
     with pytest.raises(ValueError):
         chat._selection("/train 99999")
+
+
+@pytest.mark.parametrize("options", [["--demo"], ["-client"]])
+def test_failed_model_check_never_opens_mcp_or_layout(monkeypatch, capsys, tmp_path, options):
+    monkeypatch.chdir(tmp_path)
+    provider = Mock()
+    provider.check_model = AsyncMock(side_effect=AIError("Model availability check failed"))
+    provider.aclose = AsyncMock()
+    monkeypatch.setattr(chat, "OpenAIProvider", lambda **kwargs: provider)
+    target = Mock(side_effect=AssertionError("Must not construct backend/transport"))
+    client = Mock(side_effect=AssertionError("Must not connect MCP"))
+    monkeypatch.setattr(chat, "_target", target)
+    monkeypatch.setattr(chat, "Client", client)
+    assert chat.main(options) == 1
+    target.assert_not_called()
+    client.assert_not_called()
+    provider.check_model.assert_awaited_once()
+    provider.aclose.assert_awaited_once()
+    assert "availability check failed" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["/quit", "quit", "q", "Q", "  quit  "])
+def test_quit_aliases_exit_without_ai_calls(monkeypatch, command):
+    args = chat._parse_args(["--demo"])
+    interpreter = Mock()
+    interpreter.execute = AsyncMock(side_effect=AssertionError("Quit must stay local"))
+    monkeypatch.setattr("builtins.input", lambda _: command)
+    assert asyncio.run(chat._console(args, interpreter)) == 0
+    interpreter.execute.assert_not_called()
+
+
+@pytest.mark.parametrize("value", ["-1", "21", "abc"])
+def test_invalid_history_options(value):
+    with pytest.raises(SystemExit) as exc:
+        chat._parse_args(["--history-turns", value])
+    assert exc.value.code == 2
+
+
+def test_console_followups_and_clear_are_wired_to_interpreter(monkeypatch):
+    inputs = iter(
+        [
+            "What diesels?",
+            "Exclude switchers",
+            "/clear",
+            "new topic",
+            "/engine 60",
+            "selected?",
+            "q",
+        ]
+    )
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+
+    async def exercise():
+        provider = ScriptedProvider(
+            ModelTurn("Road diesel and switcher"),
+            ModelTurn("Road diesel"),
+            ModelTurn("New answer"),
+            ModelTurn("Selected engine"),
+        )
+        async with chat.Client(chat.create_server(chat.DemoBackend(), demo=True)) as client:
+            args = chat._parse_args(["--demo"])
+            assert args.history_turns == 6
+            interpreter = chat.CommandInterpreter(
+                client, provider, history_turns=args.history_turns
+            )
+            assert await chat._console(args, interpreter) == 0
+        assert '"current_request": "Exclude switchers"' in provider.requests[1][1]
+        assert "Road diesel and switcher" in provider.requests[1][1]
+        assert provider.requests[2][1] == "new topic"
+        assert provider.requests[3][1] == "selected?"
+        assert '"tmcc_id": 60' in provider.requests[3][0]
+
+    asyncio.run(exercise())

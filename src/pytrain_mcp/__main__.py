@@ -48,6 +48,21 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return finalize_connection_options(parser, parser.parse_args(argv), default_client=False)
 
 
+def _configure_native_logging() -> None:
+    # This is a dedicated native subprocess. Initialize PyTrain's shared root
+    # logger first so MCP's basicConfig does not install a second console
+    # handler. Keep diagnostics off protocol stdout, including early startup.
+    os.environ["PYTRAIN_DISABLE_SELF_UPDATE"] = "1"
+    try:
+        from pytrain.utils.logging_manager import LoggingManager
+    except ImportError:
+        raise BackendError(
+            "Native PyTrain logging unavailable; install compatible PyTrain in this environment."
+        ) from None
+    if not LoggingManager.initialize(console_log_output="stderr"):
+        raise BackendError("Could not initialize PyTrain logging.")
+
+
 async def _serve(args: argparse.Namespace) -> None:
     if args.demo:
         await create_server(DemoBackend(), demo=True, write=args.write).run_stdio_async()
@@ -69,6 +84,8 @@ async def _serve(args: argparse.Namespace) -> None:
         )
     except ValueError as exc:
         raise BackendError(str(exc)) from None
+
+    _configure_native_logging()
 
     @asynccontextmanager
     async def lifespan(_server):

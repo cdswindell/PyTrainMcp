@@ -167,12 +167,18 @@ fictional demo layout (the AI API itself needs an internet connection):
 
 ```bash
 python -m pip install -r requirements.txt
-# Set OPENAI_API_KEY from your own OpenAI API project, using your secure
-# environment or shell secret manager; do not commit the key.
+# Set OPENAI_API_KEY in your environment or a local .env file:
+# OPENAI_API_KEY=your-key-here
+# Never commit the key; .env is ignored by Git.
 python cli/pytrain-chat.py --demo --write --trace
 ```
 
-Set `OPENAI_API_KEY` before launch. The default model is `gpt-5-mini`;
+The console automatically loads `.env` from the checkout root for source
+launches, or the current directory for the installed `pytrain-chat` command.
+Existing environment variables take precedence. Restrict access with
+`chmod 600 .env`; see [setup details](doc/natural-language.md#set-up-on-macos-or-linux).
+The console checks model access before connecting to the layout and stops if
+the check fails. The default model is `gpt-6.1-terra`;
 choose another function-calling Responses model using `--model` or
 `PYTRAIN_MCP_MODEL`. API usage is separate from your ChatGPT subscription.
 Demo writes affect simulated state/events only. Examples:
@@ -183,8 +189,15 @@ Demo writes affect simulated state/events only. Examples:
 * Which routes are configured?
 * What is the speed of this engine? (Select one with `/engine 60` first.)
 
+Query follow-ups such as "exclude switchers" use up to six recent query
+exchanges within 12,000 characters. `/clear` forgets history and selection;
+`--history-turns 0` disables history. Control attempts and errors clear it, and
+live controls still require per-call approval. See
+[conversational context](doc/natural-language.md#conversational-follow-ups).
+
 The console supports `/engine ID`, `/train ID`, `/clear`, `/help`, `/quit`,
-`--engine ID`/ `--train ID`, and an optional one-shot command:
+`--engine ID`/ `--train ID`, and an optional one-shot command.
+Use `/quit`, `quit`, or `q` to exit (case-insensitive):
 
 ```bash
 python cli/pytrain-chat.py --demo --trace --command "Which engines are moving?"

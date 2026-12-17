@@ -167,3 +167,29 @@ known empty membership; unresolved/record-mismatched members remain visible.
 Upstream D4 decoding may omit unavailable records. These are read-only
 descriptions, not creation or programming of trains. See the README for
 semantic operation details and limitations.
+
+
+## Bounded conversational context
+
+The text console enables interpreter-local query history (six exchanges,
+12,000 JSON-encoded characters); embedded interpreters remain stateless unless
+configured with `history_turns`. Each request creates a new provider session.
+History includes only completed query questions and answers, supplied as
+untrusted background alongside the current request. It does not include prior
+function calls, receipts, reasoning, or approvals. Current facts still require
+fresh tool reads. Whole exchanges are evicted to enforce both bounds. Selection
+changes, explicit console clearing, control attempts, errors, and cancellation
+clear history. Existing schema/identity validation and live approval boundaries
+remain in the per-request execution path. History is memory-only and is sent to
+the configured AI provider with subsequent requests.
+
+
+## Standalone native logging
+
+The dedicated native MCP server initializes PyTrain's `LoggingManager` before
+constructing the MCP server. MCP and PyTrain then share the root logger and its
+single PyTrain console handler, directed to stderr, plus PyTrain's deferred
+rotating file log. This avoids duplicate startup messages while protecting the
+stdio protocol. Native debug/echo behavior remains under PyTrain's startup
+options. Demo mode does not import PyTrain for logging, and attached runtimes
+retain their host's logging configuration.

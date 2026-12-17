@@ -32,18 +32,57 @@ all examples. Both entry points accept the same arguments.
    export OPENAI_API_KEY
    ```
 
-   Paste the key when prompted. Do not put it in the repository, config.toml,
-   Flatpak manifest, application logs or a shared command history.
+   Alternatively, create a local `.env` file:
+
+   ```dotenv
+   OPENAI_API_KEY=your-key-here
+   # Optional:
+   PYTRAIN_MCP_MODEL=gpt-6.1-terra
+   ```
+
+   `pytrain-chat` loads this file automatically before initializing the AI provider.
+   The source launcher uses the checkout root's `.env`, even when launched from
+   another directory. The installed command uses only the current directory's
+   `.env`; neither searches parent directories. Existing environment variables
+   take precedence, and `--model` overrides the model from either source.
+   Values are read as data, with no shell execution or variable interpolation.
+   A missing `.env` is fine. The standalone MCP server and reusable provider do
+   not load `.env` files, and the chat console does not forward the API key to
+   its MCP subprocess.
+
+   `.env` is already ignored by Git. Restrict access with `chmod 600 .env` on
+   macOS/Linux. Never commit the key or put it in config.toml, a Flatpak manifest,
+   application logs or shared command history.
 3. Start with `python cli/pytrain-chat.py --demo --write --trace`. Demo needs the AI API
    but never contacts real trains. `--write` is necessary to simulate controls.
 
-By default the console uses `gpt-5-mini`. Specify `--model MODEL` or set
+By default the console uses `gpt-6.1-terra`. Specify `--model MODEL` or set
 `PYTRAIN_MCP_MODEL` to override it with a function-calling Responses API
 model available to your API project. The adapter sends normal function tool
 definitions, not a remotely hosted MCP endpoint. See the
 [OpenAI function-calling guide](https://developers.openai.com/api/docs/guides/function-calling).
 The adapter requests `store=False`; this is not a guarantee of zero provider
 data retention. Check your API project's data controls and policies.
+
+Before opening an MCP/layout connection (including demo startup), the console
+checks the configured model with the OpenAI model-retrieval endpoint. This uses
+your API key and sends the model ID, with no prompt, inference, or layout data.
+A missing/inaccessible model, authentication failure, or network error stops
+startup with a diagnostic and model-override instructions. The check uses
+`--ai-timeout`, makes no automatic retries, and never switches models.
+This confirms model visibility/access; it does not guarantee Responses API
+compatibility, tool calling, billing quota, or continued availability afterward.
+The standalone MCP server and reusable interpreter do not run this check.
+
+Restart the console after editing `.env`; it is read once at startup.
+If an AI request fails, the console reports a fixed diagnostic for authentication,
+permissions, model/resource access, request rejection, or API limits when the
+service supplies that status. Quota errors point to API billing/credits.
+Raw provider error bodies and credentials are never printed. Use `--demo` to
+check AI configuration without connecting to the layout.
+
+Use `/quit`, `quit`, or `q` to exit the interactive console (case-insensitive).
+These commands are handled locally and are never sent to the AI provider.
 
 ## Try the simulated layout
 
@@ -67,6 +106,40 @@ are still shown. A one-shot invocation is useful for queries:
 ```bash
 python cli/pytrain-chat.py --demo --command "Which switches are configured?" --trace
 ```
+
+## Conversational follow-ups
+
+The console keeps up to **six successful query exchanges**, within **12,000
+characters** of JSON-encoded history. For example:
+
+```text
+PyTrain [no selection]> What diesels do I own?
+PyTrain [no selection]> Exclude switchers.
+PyTrain [no selection]> Show road numbers and TMCC IDs separately.
+```
+
+Recent questions and answers supply background for the current request. Tools
+are queried again for current roster/state facts. The oldest whole exchanges
+are removed when either limit is exceeded; an oversized exchange is omitted.
+Use `--history-turns N` (0–20) to change the number retained, or
+`--history-turns 0` to disable history. `/clear` clears both history and selection;
+`/engine ID` and `/train ID` also clear history. Restarting starts fresh.
+
+History clears after control attempts, errors, ambiguous/blocked requests, and
+cancellation. It never retains tool calls, tool receipts, reasoning, or approval
+callbacks. Remembered text is untrusted background, not proof of current state
+or authorization. For controls, specify the target in the current request or use
+the explicitly selected engine/train; historical targets do not become a host
+selection. Name/road-number resolution, schema checks, write permissions,
+per-call approval, duplicate checks and uncertain-delivery handling still apply
+on every request. No action is automatically retried or approved by history.
+
+History is kept in this console's memory, never written to disk by the
+application, and is sent to the AI provider with subsequent requests. It can
+include roster data repeated in answers; use `/clear` or disable history when
+you do not want that context sent. Existing provider data policies still apply.
+One-shot commands start with empty history, and separate interpreter instances
+do not share it.
 
 ## Connect to the real layout
 
@@ -99,7 +172,9 @@ The original long options (`--discover`, `--server`, `--base`) remain
 available; `--client`, `--ser2`, `--echo`, and `--debug` are also aliases.
 Connection modes are mutually exclusive. SER2 requires Base mode, and
 native diagnostics are not available in demo mode (use `--trace` instead).
-Native echo and logging go to stderr; `--trace` separately shows AI/MCP
+The standalone native MCP server uses PyTrain's logging manager, with a single
+console handler on stderr and the usual PyTrain file log. Native echo and
+logging go to stderr; `--trace` separately shows AI/MCP
 tool calls and results. Normal PyTrain defaults are retained for serial
 settings. Never select direct Base mode while another server is managing
 that Base. The dedicated stdio MCP subprocess owns the native runtime. This is not
@@ -145,9 +220,11 @@ The `ModelProvider` protocol creates a new `ModelSession` for an utterance.
 Its asynchronous `next(outputs)` method returns text or typed ToolCall
 proposals; the interpreter returns structured tool outputs with their original
 call IDs. This enables future providers and deterministic test providers without
-an OpenAI dependency. Each user message is independent except for explicit
-host selection; conversational memory across messages, audio, and PyCab UI
-integration are not part of this phase.
+an OpenAI dependency. Each request uses a fresh provider session. Reusable
+interpreters are stateless by default; pass `history_turns=6` to enable bounded
+query history (and optionally `history_chars=12000` to set its character budget).
+Call `clear_history()` between topics or runtime changes. Selection changes also
+clear history automatically. Audio and PyCab UI integration remain future work.
 
 ## Limits and privacy
 
@@ -162,7 +239,7 @@ integration are not part of this phase.
 * The model can misunderstand an instruction. Model text and roster labels are
   untrusted. Confirm real write arguments before sending; output receipts are
   independent of the model's interpretation. No API key is passed to the tools.
-* Commands, selected ID/scope, schemas, and returned roster/state/catalog data can
+* Commands, retained query history, selected ID/scope, schemas, and returned roster/state/catalog data can
   be transmitted to the AI provider; `--trace` also displays local results.
   The explicit demo mode avoids sending real layout state.
 * All unit tests use scripted providers, in-memory MCP/demo or mocked HTTP
