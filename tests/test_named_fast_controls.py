@@ -223,11 +223,9 @@ def test_named_or_explicit_train_remains_in_train_scope(phrase):
 @pytest.mark.parametrize(
     "phrase",
     [
-        "Fire up Biden and start Amtrak",
         "start Biden in 10 seconds",
         "do not start Biden",
         "start all Amtrak engines",
-        "start Biden then stop him",
         "start Biden if stopped",
         "shutdown Amtrak except the switcher",
         "start engine 88 and 737",

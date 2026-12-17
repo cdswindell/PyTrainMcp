@@ -16,6 +16,7 @@ from jsonschema import Draft202012Validator
 
 from ..identity import normalize_bt_id, resolve_identity
 from .fast_controls import local_control
+from .fast_plans import layout_identity
 from .models import (
     AIError,
     CommandContext,
@@ -70,6 +71,10 @@ stop or speed command unless explicitly requested. Never infer an unrequested
 reversal. Numeric speed is in speed steps, not mph; use named speeds as named.
 Use reset_engine for an explicit engine/train reset; it is native RESET with
 its normal dependent commands, never factory reset or programming.
+Use native engine_sound_rpm_up/down for RPM changes and engine_sound_labor_up/down
+for labor/effects changes: labor and effects mean the same in these up/down requests.
+Use engine_sound_volume_up/down for overall volume; louder means volume up and quieter
+means volume down. Never turn RPM/labor/volume changes into throttle changes.
 For startup/shutdown, "silently", "without dialog", "without dialogue",
 "without announcements", "immediate", and "immediately" all mean the same
 sequence="immediate": start_engine uses START_UP_IMMEDIATE and
@@ -501,7 +506,7 @@ class CommandInterpreter:
         applied: list[tuple[str, _ControlTarget, str]] = []
         resolved_targets: set[CommandContext] = set()
         session_resolution = False
-        local_resolved_identity = None
+        local_resolved_identities = {}
         target_reference = (
             re.search(
                 r"\b(?:her|him|it|its|his|this engine|that engine|this train|that train|"
@@ -544,6 +549,41 @@ class CommandInterpreter:
             events.append(ToolExecution(invocation, "completed", result.structured_content))
             return snapshot
 
+        async def verify_layout(invocation):
+            scope = {"set_switch": "switch", "fire_route": "route"}[invocation.name]
+            address = invocation.arguments["tmcc_id"]
+            expected = getattr(local_session, "layout_identities", {}).get((scope, address))
+            if expected is None or len(call_ids) >= self.max_tool_calls:
+                raise AIError("Switch/route identity could not be verified within the tool limit.")
+            call_id = f"host-layout-{len(call_ids)}"
+            call_ids.add(call_id)
+            query = self._validate(
+                ToolCall(
+                    call_id, "get_component_state", json.dumps({"scope": scope, "tmcc_id": address})
+                ),
+                tools,
+            )
+            try:
+                result = await asyncio.wait_for(
+                    measured(
+                        "MCP discovery/state/control",
+                        self.client.call_tool(query.name, query.arguments),
+                    ),
+                    self.tool_timeout,
+                )
+                if result.is_error or not isinstance(result.structured_content, dict):
+                    raise AIError("No switch/route identity result.")
+                if len(json.dumps(result.structured_content, allow_nan=False)) > 750000:
+                    raise AIError("Switch/route identity result exceeded the response limit.")
+                identity = layout_identity(result.structured_content, scope, address)
+                events.append(ToolExecution(query, "completed", result.structured_content))
+                if identity != expected:
+                    raise AIError("Switch/route identity changed; specify the target again.")
+            except AIError:
+                raise
+            except Exception:
+                raise AIError("Could not revalidate switch/route identity.") from None
+
         def finish(status, text):
             if self.remember_control_target and controlled and status == "completed":
                 unique = {item.context for item in controlled if item is not None}
@@ -577,6 +617,15 @@ class CommandInterpreter:
                 local_session is not None,
             )
 
+        if re.fullmatch(
+            r"(?:please\s+)?(?:shutdown|shut down) all(?: the)? engines[.!?]*", command.casefold()
+        ):
+            return finish(
+                "blocked",
+                "Broadcast shutdown is not enabled in voice/chat. "
+                "Specify individual engine names or TMCC IDs.",
+            )
+        initialization_stage = "discover MCP tools"
         try:
             tools = await measured("MCP discovery/state/control", self._discover())
             if not tools:
@@ -643,6 +692,7 @@ class CommandInterpreter:
                 )
             # Give providers their own schema copies so their normalization
             # cannot change the validation/authorization catalog.
+            initialization_stage = "parse the local command"
             local_session = (
                 local_control(command, context) if self.fast_controls and self.write else None
             )
@@ -650,13 +700,14 @@ class CommandInterpreter:
                 # Literal name slots are bound to their fresh resolver result, not
                 # the previous selection or pronouns found inside a roster name.
                 target_reference = False
+            initialization_stage = "initialize the AI session"
             session = local_session or self.provider.session(
                 instructions, prompt, deepcopy(tuple(tools.values()))
             )
         except AIError as exc:
             return finish("error", str(exc))
-        except Exception:
-            return finish("error", "Could not discover MCP tools or initialize the AI session.")
+        except Exception as exc:
+            return finish("error", f"Could not {initialization_stage} ({type(exc).__name__}).")
 
         outputs: tuple[ToolOutput, ...] = ()
         for round_no in range(self.max_rounds):
@@ -703,6 +754,18 @@ class CommandInterpreter:
                     "blocked", "AI proposed an invalid, unavailable or duplicate tool call."
                 )
 
+            if (
+                local_session is not None
+                and getattr(local_session, "compound", False)
+                and any(not item.read_only for item in batch)
+            ):
+                reserve = 2 * len(batch)
+                if len(call_ids) + reserve > self.max_tool_calls:
+                    return finish(
+                        "limit",
+                        "Compound target verification would exceed the tool limit; "
+                        "no controls were sent.",
+                    )
             replies = []
             for invocation in batch:
                 snapshot = None
@@ -754,8 +817,8 @@ class CommandInterpreter:
                         except AIError as exc:
                             return finish("blocked", str(exc))
                         if (
-                            local_resolved_identity is not None
-                            and snapshot != local_resolved_identity
+                            target in local_resolved_identities
+                            and snapshot != local_resolved_identities[target]
                         ):
                             return finish(
                                 "blocked",
@@ -771,6 +834,15 @@ class CommandInterpreter:
                                 "blocked",
                                 "The control target's identity changed. Specify the target again.",
                             )
+                    layout_control = local_session is not None and invocation.name in (
+                        "set_switch",
+                        "fire_route",
+                    )
+                    if layout_control:
+                        try:
+                            await verify_layout(invocation)
+                        except AIError as exc:
+                            return finish("blocked", str(exc))
                     approved = False
                     if self.approve is not None:
                         try:
@@ -800,6 +872,11 @@ class CommandInterpreter:
                                 "The control target's identity changed during "
                                 "approval. Specify the target again.",
                             )
+                    if layout_control:
+                        try:
+                            await verify_layout(invocation)
+                        except AIError as exc:
+                            return finish("blocked", str(exc))
                 try:
                     result = await asyncio.wait_for(
                         measured(
@@ -832,10 +909,16 @@ class CommandInterpreter:
                                 CommandContext(selected.get("scope"), selected.get("tmcc_id"))
                             )
                             if local_session is not None and local_session.resolution is not None:
-                                local_resolved_identity = _control_identity(
-                                    CommandContext(selected.get("scope"), selected.get("tmcc_id")),
-                                    {"component": selected},
+                                target = CommandContext(
+                                    selected.get("scope"), selected.get("tmcc_id")
                                 )
+                                identity = _control_identity(target, {"component": selected})
+                                if (
+                                    target in local_resolved_identities
+                                    and local_resolved_identities[target] != identity
+                                ):
+                                    raise AIError("Identity changed during target preflight.")
+                                local_resolved_identities[target] = identity
                         except (ValueError, AIError):
                             return finish("blocked", "The resolver returned an invalid target.")
                 status = data.get("status")

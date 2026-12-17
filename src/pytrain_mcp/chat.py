@@ -329,9 +329,15 @@ async def _console(args, interpreter, *, set_echo=None, read_command=None, on_ti
         if on_timing is not None:
             for phase, seconds in result.timings:
                 on_timing(phase, seconds)
+            path = (
+                "local"
+                if result.local_control
+                else "model"
+                if result.model_requests
+                else "preflight"
+            )
             print(
-                f"Voice control | {'local' if result.local_control else 'model'} path | "
-                f"model requests: {result.model_requests}",
+                f"Voice control | {path} path | model requests: {result.model_requests}",
                 file=sys.stderr,
             )
         _print_result(result, args.trace)
@@ -422,6 +428,7 @@ async def _run(args, *, source_launcher: Path | None = None, console=None, appro
                 history_turns=args.history_turns,
                 remember_control_target=not args.no_control_context,
                 fast_controls=not args.no_fast_controls,
+                max_tool_calls=16,  # Three preflighted clauses plus fresh identity checks.
             )
 
             async def set_echo(enabled):

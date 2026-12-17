@@ -3,7 +3,9 @@
 import json
 import re
 
+from .fast_auxiliary import auxiliary_intent
 from .fast_driving import driving_intent
+from .fast_plans import PreparedControls, plan_scope
 from .fast_sounds_lights import sound_lighting_intent
 from .models import AIError, CommandContext, ModelTurn, ToolCall
 
@@ -66,12 +68,26 @@ def _selected_control(command: str, context: CommandContext | None):
     return LocalControlSession(tool, args, label)
 
 
-def local_control(command: str, context: CommandContext | None):
+def _single_control(command: str, context: CommandContext | None):
     """Plan a complete selected or named intent; never execute a parsed prefix."""
     text = " ".join(command.casefold().strip().split()).rstrip(".!?")
     text = re.sub(r"^please ", "", text)
     text = re.sub(r",? please$", "", text)
-    if intent := (sound_lighting_intent(text) or driving_intent(text)):
+    if match := re.fullmatch(
+        r"(?:(?:set|throw) )?(?:the )?(?:switch|turnout) #?([0-9]{1,2}) "
+        r"(?:to )?(thru|through|straight|out|diverge|diverging)",
+        text,
+    ):
+        address, position = match.groups()
+        position = "thru" if position in ("thru", "through", "straight") else "out"
+        return LocalControlSession(
+            "set_switch", {"tmcc_id": int(address), "position": position}, "Switch " + position
+        )
+    if match := re.fullmatch(r"(?:fire|activate|set|run) (?:the )?route #?([0-9]{1,2})", text):
+        return LocalControlSession(
+            "fire_route", {"tmcc_id": int(match.group(1))}, "Route activation"
+        )
+    if intent := (sound_lighting_intent(text) or driving_intent(text) or auxiliary_intent(text)):
         tool, args, label, owner = intent
         references = {"her", "his", "its", "him", "it"}
         if context is not None:
@@ -138,6 +154,36 @@ def local_control(command: str, context: CommandContext | None):
     return LocalControlSession(tool, args, label, resolution=resolution)
 
 
+def local_control(command: str, context: CommandContext | None):
+    """Recognize all clauses without executing any prefix or guessing targets."""
+    text = " ".join(command.casefold().strip().split()).rstrip(".!?")
+    clauses = re.split(r"\s*,?\s+(?:and then|then|and)\s+|;\s*", text)
+    if not 1 <= len(clauses) <= 3 or any(not clause for clause in clauses):
+        return None
+    plans = []
+    virtual = context
+    previous_layout = False
+    for clause in clauses:
+        plan = _single_control(clause, virtual)
+        if plan is None:
+            return None
+        scope = plan_scope(plan)
+        plan.inherit = scope in ("engine", "train") and plan.resolution is None
+        if previous_layout and plan.inherit:
+            return None  # "it" after a switch/route must not silently mean an engine.
+        plans.append(plan)
+        previous_layout = scope in ("switch", "route")
+        if not previous_layout:
+            virtual = CommandContext(scope, 1) if plan.resolution is not None else virtual
+    needs_preflight = len(plans) > 1 or any(
+        plan_scope(plan) in ("switch", "route")
+        or "_smoke" in plan.args
+        or plan.args.get("command", "").startswith("engine_sound_labor_")
+        for plan in plans
+    )
+    return PreparedControls(plans, context) if needs_preflight else plans[0]
+
+
 def _target_resolution(target):
     """Accept literal name slots, rejecting references and compound/timed clauses."""
     target = re.sub(r"^(?:the|my) ", "", target)
@@ -190,6 +236,7 @@ def _target_resolution(target):
         "last",
         "those",
         "speed",
+        "moving",
         "direction",
         "momentum",
         "brake",

@@ -1,0 +1,140 @@
+"""Preflight every local clause before returning a validated batch of writes."""
+
+import json
+
+from ..backend import BackendError
+from ..catalog import resolve_command
+from .models import AIError, CommandContext, ModelTurn, ToolCall
+
+
+def layout_identity(data, scope, address):
+    row = data.get("component")
+    if (
+        not isinstance(row, dict)
+        or row.get("scope") != scope
+        or type(row.get("tmcc_id")) is not int
+        or row["tmcc_id"] != address
+        or row.get("is_known") is False
+    ):
+        raise AIError("The switch/route target is unavailable. Specify its exact ID again.")
+    return {key: row.get(key) for key in ("scope", "tmcc_id", "road_name", "road_number")}
+
+
+def plan_scope(plan):
+    return {"set_switch": "switch", "fire_route": "route"}.get(plan.tool) or (
+        plan.resolution["scope"] if plan.resolution is not None else plan.args["scope"]
+    )
+
+
+class PreparedControls:
+    resolution = {}  # All engine targets are explicitly resolved, never model-selected.
+
+    def __init__(self, plans, context):
+        self.plans = plans
+        self.context = context
+        self.layout_identities = {}
+        self.index = 0
+        self.pending = None
+        self.writing = False
+        self.compound = len(plans) > 1
+
+    async def next(self, outputs):
+        if self.writing:
+            if len(outputs) != len(self.plans) or any(
+                item.output.get("status") not in ("submitted", "simulated") for item in outputs
+            ):
+                raise AIError("The local controls did not return recognized receipts.")
+            simulated = all(item.output["status"] == "simulated" for item in outputs)
+            labels = []
+            for plan in self.plans:
+                scope = plan_scope(plan)
+                labels.append(f"{plan.label} for {scope} {plan.args['tmcc_id']}")
+            ending = (
+                "simulated. No physical command was sent."
+                if simulated
+                else "queued in order. Physical execution is not confirmed."
+            )
+            return ModelTurn("; ".join(labels) + " " + ending)
+        if self.pending is not None:
+            if len(outputs) != 1:
+                raise AIError("No complete target preflight result was returned.")
+            plan = self.plans[self.index]
+            scope = plan_scope(plan)
+            data = outputs[0].output
+            if scope in ("engine", "train"):
+                row = data.get("selected")
+                if not isinstance(row, dict):
+                    raise AIError("No unique engine/train was resolved.")
+                target = CommandContext(row.get("scope"), row.get("tmcc_id"))
+                if target.scope != scope:
+                    raise AIError("Resolved scope does not match the local request.")
+                plan.args.update(scope=target.scope, tmcc_id=target.tmcc_id)
+                self.context = target
+                if "_smoke" in plan.args:
+                    state = plan.args.pop("_smoke")
+                    protocol = row.get("control")
+                    if protocol == "legacy":
+                        if state == "on":
+                            raise AIError(
+                                "Specify low, medium or high smoke for this Legacy target."
+                            )
+                        command = "smoke_smoke_" + state
+                    else:
+                        if state not in ("on", "off"):
+                            raise AIError("This protocol supports smoke on/off, not a smoke level.")
+                        command = "smoke_engine_smoke_" + state
+                    plan.args["command"] = command
+                command = plan.args.get("command")
+                if command is not None:
+                    try:
+                        resolve_command(
+                            scope, target.tmcc_id, command, plan.args.get("value") or 0, row
+                        )
+                    except BackendError:
+                        raise AIError(
+                            "The requested control is unsupported for the target's "
+                            "reported protocol or value."
+                        ) from None
+                    if command in ("engine_sound_labor_up", "engine_sound_labor_down"):
+                        if type(row.get("labor")) is not int or not 0 <= row["labor"] <= 31:
+                            raise AIError(
+                                "Labor/effects adjustment needs a known reported labor level."
+                            )
+            else:
+                key = (scope, plan.args["tmcc_id"])
+                identity = layout_identity(data, *key)
+                if key in self.layout_identities and self.layout_identities[key] != identity:
+                    raise AIError("Switch/route identity changed during preflight.")
+                self.layout_identities[key] = identity
+            self.index += 1
+            self.pending = None
+        if self.index < len(self.plans):
+            plan = self.plans[self.index]
+            scope = plan_scope(plan)
+            if scope in ("engine", "train"):
+                if getattr(plan, "inherit", False):
+                    if self.context is None or self.context.scope != scope:
+                        raise AIError("Specify an engine/train target for the compound request.")
+                    plan.args.update(scope=self.context.scope, tmcc_id=self.context.tmcc_id)
+                    args = {"scope": scope, "tmcc_id": self.context.tmcc_id, "query": None}
+                else:
+                    args = plan.resolution or {
+                        "scope": scope,
+                        "tmcc_id": plan.args["tmcc_id"],
+                        "query": None,
+                    }
+                name = "resolve_engine"
+            else:
+                args = {"scope": scope, "tmcc_id": plan.args["tmcc_id"]}
+                name = "get_component_state"
+            self.pending = name
+            return ModelTurn(
+                calls=(ToolCall(f"local-preflight-{self.index}", name, json.dumps(args)),)
+            )
+        self.writing = True
+        return ModelTurn(
+            calls=tuple(
+                ToolCall(f"local-control-{index}", plan.tool, json.dumps(plan.args))
+                for index, plan in enumerate(self.plans)
+            )
+        )

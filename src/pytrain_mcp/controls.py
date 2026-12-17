@@ -85,6 +85,11 @@ def build_request(
         if not legacy and address > 99:
             raise BackendError("TMCC addresses must be at most 99.")
         enum = TMCC2EngineCommandEnum if legacy else TMCC1EngineCommandEnum
+        if action in ("engine_sound_labor_up", "engine_sound_labor_down"):
+            if type(snapshot.get("labor")) is not int or not 0 <= snapshot["labor"] <= 31:
+                raise BackendError(
+                    "Labor/effects adjustment requires a known reported labor level."
+                )
         if action in catalog_actions:
             from pytrain.protocol.constants import CommandScope
 

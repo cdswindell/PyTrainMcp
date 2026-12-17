@@ -71,7 +71,6 @@ def test_selected_commands_use_zero_model_requests_and_fresh_identity(phrase, ac
     "phrase",
     [
         "don't reset",
-        "reset and start up",
         "reset in 10 seconds",
         "reset twice",
         "ring the bell twice",

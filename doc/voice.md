@@ -135,8 +135,8 @@ follow-ups. A unique resolver result updates the displayed selection.
 
 ## Faster selected-target controls
 
-Both voice and text consoles recognize a bounded set of complete, single-intent
-commands locally when an engine/train is selected, freshly remembered from a
+Both voice and text consoles recognize a bounded set of complete commands, including up to three recognized clauses,
+locally when an engine/train is selected, freshly remembered from a
 successful control, or explicitly named in the command. Examples:
 
 | Command | Operation |
@@ -179,7 +179,7 @@ a bare number is resolved as a roster query, never inferred to be a TMCC ID.
 Names default to engine scope; prefix `train` for a named train. The newest
 successful named control becomes the remembered target for `her`/`it` follow-ups.
 
-A missing unnamed target, compound/conditional request, contextual target such as
+A missing unnamed target, unrecognized compound/conditional request, contextual target such as
 "the other locomotive", or wording outside this grammar goes to the existing
 model path in full; no fragment is executed locally. Failed local execution is
 never retried through the model. Selecting first remains optional for named
@@ -197,12 +197,12 @@ using `-voice-timings`. No real-layout latency target has been established yet.
 | Roster/state questions and follow-up filtering | Model and read tools |
 | Relative speed such as "a little faster" | Model; normal speed approval still applies |
 | Quilling/alternate horn variants, custom sound duration, special lighting patterns | Model and existing control tools |
-| Relative direction, momentum/brake adjustments and couplers/effects | Model and existing control tools |
-| Switches, routes and accessories | Model and existing control tools |
-| Multiple actions, conditions or delayed execution | Model, subject to existing tool limits and availability |
+| Relative direction and momentum/brake adjustments; other effects | Model and existing control tools |
+| Named switches/routes and accessories | Model and existing control tools |
+| Unsupported compound wording, conditions or delayed execution | Model, subject to existing tool limits and availability |
 | Unclear/ambiguous named target in a recognized local command | Clarify; no write or model retry |
 
-The fast path does not add tool capabilities, aliases, fuzzy names, scheduling,
+The fast path does not add fuzzy names, general scheduling,
 background automation or execution of partial transcripts. Broadcast/programming
 tools remain outside the interpreter's current control allowlist.
 Relative driving adjustments and couplers are possible future local additions.
@@ -281,7 +281,7 @@ in place; no alternate command is substituted on failure.
 
 These commands use the same selected/named engine/train binding, fresh identity
 checks, write permission and approval policy. They do not prompt by default;
-`-confirm-all` still requires approval. Compound/conditional commands never run a
+`-confirm-all` still requires approval. Unrecognized compound/conditional commands never run a
 local prefix.
 
 Generic component labels at the start or end of a named target are normalized:
@@ -289,3 +289,69 @@ Generic component labels at the start or end of a named target are normalized:
 locomotive` resolves `Amtrak switcher`. Names are still checked against the fresh
 roster; no fuzzy name or equipment-type guesses are added. Conflicting labels
 such as `train Biden engine` defer for interpretation rather than guessing scope.
+
+## Couplers, smoke, relative sound controls and layout commands
+
+These forms support selected or named engine/train targets:
+
+| Examples | Operation |
+|---|---|
+| `Open the front coupler`; `fire Biden's rear coupler` | Native front/rear coupler release |
+| `Set smoke to high`; `turn Biden's smoke off` | Smoke command selected for reported protocol |
+| `RPM up`; `lower Biden's RPM` | One native RPM increment/decrement, not throttle |
+| `Labor up`; `effects down`; `turn her effects up` | One native labor/effects step |
+| `Volume up`; `turn down the overall volume` | Native overall volume step |
+| `Louder`; `quieter`; `make Biden louder` | Overall volume aliases |
+
+Labor and effects are interchangeable specifically for these up/down requests;
+this does not rename smoke/pantograph/other effect controls. Native labor sequences
+require Legacy and a known labor value (0–31); PyTrain recalculates at send time
+and clamps within its native range. RPM and overall-volume steps use native
+protocol commands, without a guessed absolute value or a speed change.
+
+Legacy smoke supports low/medium/high/off. `Smoke on` requires an explicit level
+for Legacy rather than guessing a density. TMCC/CAB-1 supports native on/off.
+Smoke selection and protocol checks happen before compound writes. Unsupported
+protocols/unknown labor stop the request; the model is not used as a retry.
+
+Switch/route fast commands currently require explicit IDs 1–99:
+`set switch 1 out`, `throw turnout 1 to straight`, `switch 1 through`,
+`activate route 2`, or `fire route 2`. Straight/through/thru mean native thru;
+out/diverge/diverging mean native out. Open/closed/toggle and named switches/routes
+remain on the model path. A route can affect multiple switches; the console does
+not infer track clearance or physical completion. Switch/route identity is read
+at preflight and again before/after approval.
+
+## Compound fast requests
+
+Join up to three recognized clauses using `and`, `then`, `and then`, or `;`:
+
+- `Start Biden then ring the bell once`.
+- `Open Biden's front coupler then make him quieter`.
+- `Start Biden then ring the bell once and set smoke to high`.
+- `Set switch 1 out then activate route 2`.
+
+Every clause must parse before any tool execution. All targets are preflighted,
+all write schemas/duplicates are validated, and the tool budget is checked before
+the first write. Later unnamed engine clauses inherit the preceding engine
+resolved within this request. A pronoun/implicit engine clause after a switch or
+route is ambiguous and defers the whole request to the model.
+
+Writes submit in order, with fresh identity and approval checks per control.
+Only speed increases/unknown positive speed changes prompt by default;
+`-confirm-all` still prompts for each write. A later denial or delivery error
+stops the remaining clauses, but earlier queued commands cannot be rolled back.
+There is no automatic retry. Duplicate write requests retain the existing block.
+
+`Then` means submission order, not waiting for physical completion. It does not
+wait for a horn pattern, startup/shutdown or dialog to finish. Dialog lengths are
+not estimated; a decoder may ignore another dialog while speech is in progress.
+Conditional requests, timed dependencies and partly recognized compounds use the
+model path in full, with no locally executed prefix. Console limits are eight
+rounds and sixteen tool calls; embedded interpreters retain twelve unless configured.
+
+`Shutdown all engines` is a broadcast command outside the current voice/chat
+allowlist. It now gives a clear blocked response without model or control calls.
+A timing line showing `preflight path | model requests: 0` means interpretation
+never started. Initialization diagnostics identify the stage and exception class
+without exposing exception payloads. Broadcast control is not enabled by this work.

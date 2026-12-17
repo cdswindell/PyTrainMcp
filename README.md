@@ -269,6 +269,10 @@ Absolute direction, momentum and explicit train braking also use local parsing:
 `Put her in reverse`, `Set momentum to high`, and `Release the brakes`. Direction
 relies on native stopping behavior and does not require a prior speed-zero report.
 See [driving examples](doc/voice.md#direction-momentum-and-train-brake-fast-controls).
+Couplers, smoke, RPM/labor/effects/volume steps, explicit switch/route IDs and up to
+three fully recognized compound clauses also use the fast path. `Louder`/`quieter`
+adjust overall volume. `Then` orders submissions without waiting for physical or
+dialog completion. See [compound examples](doc/voice.md#compound-fast-requests).
 
 `-write` enables controls. Only speed increases, or positive speed changes that
 cannot be classified, prompt in interactive sessions. Other available controls,

@@ -84,6 +84,16 @@ _CLI_OPTIONS = {
     "quilling": ["horn", "-intensity"],
     "grade_crossing": ["horn", "-grade_crossing"],
 }
+for _direction in ("up", "down"):
+    _add("engine_sound_rpm_" + _direction, "RPM_" + _direction.upper(), "engine_sound")
+    _add(
+        "engine_sound_labor_" + _direction,
+        "LABOR_EFFECT_" + _direction.upper(),
+        "engine_sound",
+        protocols=("legacy",),
+        sequence=True,
+    )
+
 for _action, _entry in _COMMANDS.items():
     _entry["cli_options"] = _CLI_OPTIONS.get(_action, [])
     _entry["fixed_sequence_timing"] = _entry["enum_family"] == "sequence"

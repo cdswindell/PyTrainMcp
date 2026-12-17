@@ -302,7 +302,7 @@ remain independent of the AI service.
 
 ## Faster simple controls
 
-The consoles parse exact single-intent commands on an explicitly selected,
+The consoles parse bounded exact command forms on an explicitly selected,
 freshly remembered, or freshly resolved named engine/train locally. `Reset`, `Ring the bell once`,
 `Shut her down silently`, `Stop` and `set her to slow speed` avoid interpretation
 model requests and use a local receipt acknowledgment. They retain discovered
@@ -310,7 +310,7 @@ schema validation, identity reads, write permission and the console approval
 policy. `Fire up Biden`, `start my Amtrak switcher` and `set Biden to slow speed`
 use the existing roster resolver before proposing the control. Missing/ambiguous
 names block and request clarification; names never default to the selected engine.
-Compound/unsupported requests keep the full model path; no local prefix is executed. Use `-no-fast-controls` to disable this optimization.
+Unrecognized compound/conditional requests keep the full model path; no local prefix is executed. Use `-no-fast-controls` to disable this optimization.
 See [voice latency and supported forms](voice.md#faster-selected-target-controls).
 
 `Blow the horn`, `sound her whistle`, `blow Biden's horn`, `turn the cab lights on`
@@ -327,6 +327,15 @@ the native command without a speed-zero prerequisite or extra stop/speed command
 Momentum and brake range/protocol restrictions still apply. Generic target
 labels such as the trailing `engine` in `my Biden engine` are normalized before
 roster resolution. See [driving forms](voice.md#direction-momentum-and-train-brake-fast-controls).
+
+Coupler release, protocol-specific smoke, RPM/labor/effects/overall-volume up/down,
+explicit switch and route IDs, and up to three fully recognized compound clauses
+also use local planning. `Louder` and `quieter` adjust overall volume. Compound
+requests preflight all targets and schemas before the first write, then submit in
+order without waiting for physical completion or dialog timing. Later failure
+stops further controls and cannot undo earlier submissions. See
+[compound requests](voice.md#compound-fast-requests) and
+[additional controls](voice.md#couplers-smoke-relative-sound-controls-and-layout-commands).
 
 ## Startup and shutdown dialogue
 
@@ -428,8 +437,8 @@ changes also clear contextual state automatically. The standalone
 
 * The interpreter only presents explicitly supported layout tools with the right
   read/write annotations, not future administration or arbitrary CLI execution.
-* The current MVP uses a maximum of eight model rounds and twelve tool calls per
-  utterance; malformed calls, ambiguous/missing resolver results, duplicate write
+* The consoles use at most eight rounds and sixteen tool calls per utterance
+  (embedded interpreters default to twelve tool calls); malformed calls, ambiguous/missing resolver results, duplicate write
   invocations, denied approval and MCP errors stop that utterance.
 * AI failure before a command stops execution; an interrupted or timed-out native
   write can have uncertain delivery. Do not automatically retry it. A submission

@@ -286,7 +286,7 @@ control receives this host selection and undergoes the usual identity checks.
 
 ## Local control planning and latency
 
-`ai.fast_controls.local_control` parses only a complete single-intent utterance.
+`ai.fast_controls.local_control` parses complete command forms and bounded fully recognized compounds.
 Selected-target sessions propose one normal control call. Named-target sessions
 first propose `resolve_engine`, consume its selected result, then propose one
 control call and format the accepted MCP receipt. Resolution output passes through
@@ -301,7 +301,7 @@ over an older host selection. The model is not used as a retry for a local error
 
 Standalone consoles enable this option by default with `-no-fast-controls` as an
 opt-out. Embedded interpreters retain `fast_controls=False`. Missing unnamed
-selection, unsupported wording and compound requests defer in full to the
+selection, unsupported wording and unrecognized compounds defer in full to the
 provider session. Missing/ambiguous literal names block locally without retry or
 substitution of another target. Explicit engine/train IDs use resolver exact-ID
 precedence; bare numbers remain roster queries. Read-only mode never creates a local write plan. There is no
@@ -328,12 +328,12 @@ scheduling failure is reported as uncertain; no local/model retry occurs.
 Crossing sequences reject repetition locally. Lighting words map to semantic
 catalog IDs only when the requested variant is present; protocol enforcement
 stays in the backend. No general headlight, toggle, flash or pulse behavior is
-invented for unsupported catalog entries. Unknown/compound phrases defer in full.
+invented for unsupported catalog entries. Unknown/conditional phrases defer in full.
 
 
 `ai.fast_driving` shares literal property-owner extraction with sound/lighting
 parsing and adds absolute direction, native momentum presets/numeric levels and
-explicit train brake levels. Relative, conditional, compound and underspecified
+explicit train brake levels. Relative, conditional, unrecognized compound and underspecified
 brake requests defer intact. Reserved property words cannot become speed-command
 name slots when a driving level is invalid. Generic leading/trailing component
 labels are normalized with scope-conflict detection before name resolution.
@@ -345,3 +345,25 @@ single direction tool call, never a separate implicit stop or throttle change.
 Identity, schema, scope, protocol, write authorization, approval policy and receipt
 handling remain shared with other controls. The voice startup banner now reflects
 read-only, demo, default speed-increase approval, or confirm-all mode accurately.
+
+
+`ai.fast_plans.PreparedControls` preflights every clause before yielding one batch
+of write proposals. Name/ID resolution and per-target identity snapshots are
+retained across the preflight pass; changed repeated identities block the batch.
+Control schemas, duplicate invocations and reserved identity-check budget are
+validated before any write. The interpreter still executes in order and stops
+on denial/error; no cross-command transaction or physical-completion wait exists.
+Switch/route IDs are checked against `get_component_state` and identity revalidated
+before/after approval. Engine/train fingerprints are tracked per target rather
+than one global resolver result. Target inheritance is deterministic within the
+compiled clauses; a layout-scope clause does not silently become an engine target.
+
+`ai.fast_auxiliary` maps explicit couplers, smoke and RPM/labor/effects/volume
+words. Smoke selection uses preflight protocol data. New static catalog entries
+map native RPM aliases and Legacy labor sequences into the existing sound tool;
+there is no arbitrary CLI or new throttle operation. Labor state must be known,
+and native send-time recalculation retains clamping. Overall volume uses existing
+native master-volume increment/decrement aliases. Console tool budget sixteen
+accommodates three preflighted clauses plus remembered-target and per-write reads;
+embedded defaults remain unchanged. Unsupported broadcast shutdown is blocked
+explicitly; stage-specific initialization errors report class, never payload.
