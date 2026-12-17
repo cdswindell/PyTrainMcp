@@ -112,7 +112,11 @@ async def _serve(args: argparse.Namespace) -> None:
 
     try:
         await create_server(
-            backend, lifespan=lifespan, write=args.write, echo_control=backend.set_command_echo
+            backend,
+            lifespan=lifespan,
+            write=args.write,
+            echo_control=backend.set_command_echo,
+            speed_preview=backend.preview_engine_speed,
         ).run_stdio_async()
     finally:
         # This is a dedicated MCP subprocess, not a reusable application

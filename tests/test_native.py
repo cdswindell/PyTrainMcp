@@ -442,3 +442,32 @@ def test_cancelled_read_fails_closed(monkeypatch):
             await backend.aclose()
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("scope,native_scope", [("engine", "ENGINE"), ("train", "TRAIN")])
+def test_native_speed_preview_is_exact_and_read_only(monkeypatch, scope, native_scope):
+    monkeypatch.setenv("PYTRAIN_DISABLE_SELF_UPDATE", "1")
+    state = State(native_scope, 60, raw={"control": "legacy", "speed": 40, "target_speed": 20})
+    runtime = Runtime(states=[state])
+    runtime.store.states[(native_scope, 737)] = state
+    backend = make_backend(runtime, server="localhost")
+
+    async def exercise():
+        await backend.start()
+        try:
+            assert await backend.preview_engine_speed(scope, 60, 10) == {
+                "scope": scope,
+                "tmcc_id": 60,
+                "requested_speed": 10,
+                "current_speed": 40,
+                "target_speed": 20,
+            }
+            for address in (737, 88, True):
+                with pytest.raises(BackendError):
+                    await backend.preview_engine_speed(scope, address, 10)
+            state.raw["speed"] = 255
+            assert (await backend.preview_engine_speed(scope, 60, 10))["current_speed"] is None
+        finally:
+            await backend.aclose()
+
+    asyncio.run(exercise())

@@ -33,7 +33,8 @@ normal command, including `/engine`, `/train`, `/clear`, `/echo`, or `q`.
 2. Speak a short command or question.
 3. Press Enter to stop and send that recording for transcription.
 4. Read the displayed `Heard: ...` text. Queries proceed through the interpreter;
-   live controls still show the exact command/target and require typed approval.
+   speed increases show the exact command/target and require typed approval.
+   Other available controls run without a prompt by default; use `-confirm-all` to confirm every live write.
 5. Type `q` to exit while idle.
 
 Typing any text and pressing Enter *during recording* cancels that utterance
@@ -73,7 +74,9 @@ and retention policies apply; this is not a claim of zero provider retention.
 There is no continuous listening, background capture or automatic upload retry.
 
 Speech can be misrecognized. The complete transcript is shown before processing;
-the existing exact-target live approval is the control boundary. A transcription
+the local command policy requires approval for speed increases and positive
+speed changes that cannot be classified. All controls undergo identity and schema
+checks. `-confirm-all` restores prompts for every live control. A transcription
 failure, cancellation or unusable transcript never becomes an interpreter call.
 Do not use voice as the emergency-stop path; normal physical controls remain
 available independently.
@@ -121,3 +124,6 @@ microphone or sends audio/commands to a real service/layout.
 ```bash
 PYTHONPATH=src python -m pytest tests/test_voice.py tests/test_source_launchers.py
 ```
+
+Say `Select the Amtrak switcher` to set console focus before `Reset` or other
+follow-ups. A unique resolver result updates the displayed selection.

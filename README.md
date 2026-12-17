@@ -214,11 +214,11 @@ Demo writes affect simulated state/events only. Examples:
 Query follow-ups such as "exclude switchers" use up to six recent query
 exchanges within 12,000 characters. `/clear` forgets history and selection;
 `--history-turns 0` disables history. Control attempts and errors clear it, and
-live controls still require per-call approval. See
+only speed increases (or unclassifiable positive changes) require confirmation. See
 [conversational context](doc/natural-language.md#conversational-follow-ups).
 After a successful approved engine/train control, the console separately remembers
 that target for "shut her down"-style follow-ups and shows `[last engine ID]`.
-Identity is revalidated and each live control still requires approval. `/clear`
+Identity is revalidated and the local approval policy is applied to every control. `/clear`
 forgets it; `-no-control-context` disables it. See
 [control follow-ups](doc/natural-language.md#follow-ups-to-approved-controls).
 Up to 64 approved startup identities are retained separately, so "shut down the
@@ -255,9 +255,12 @@ when there is no existing PyTrain server managing the Base. Add `-echo`
 for received-command echoing or `-debug` for PyTrain debug logging (native
 output is sent to stderr). Existing long options `--discover`, `--server`,
 and `--base` remain supported, as do `--demo` and chat-specific options.
-Live mode starts the existing native MCP subprocess. Reads are enabled by default; **every live
-write requires explicit confirmation in an interactive terminal**, even when
-`--write` is supplied. No voice input or PyCab code is included yet.
+Live mode starts the existing native MCP subprocess. Reads are enabled by default;
+`-write` enables controls. Only speed increases, or positive speed changes that
+cannot be classified, prompt in interactive sessions. Other available controls,
+including startup, shutdown, reset and speed reductions, skip the prompt. Use `-confirm-all` for confirmation on every live write. All target,
+schema and identity checks remain. See the [confirmation policy](doc/natural-language.md#confirmation-policy).
+The standalone voice console shares this policy; PyCab integration remains future work.
 Prompts, tool descriptions, selected component and needed MCP tool results
 (e.g. roster names and state) are sent to the AI provider. No API key goes
 into the MCP tool arguments. Use demo first and only choose live mode if

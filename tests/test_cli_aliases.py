@@ -33,6 +33,7 @@ def test_shared_options_match(parser, single, double):
     "single,double",
     [
         (["-write"], ["--write"]),
+        (["-confirm-all"], ["--confirm-all"]),
         (["-model", "example-model"], ["--model", "example-model"]),
         (["-ai-timeout", "60"], ["--ai-timeout", "60"]),
         (["-command", "List my diesels"], ["--command", "List my diesels"]),

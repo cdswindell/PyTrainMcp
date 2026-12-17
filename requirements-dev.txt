@@ -1,5 +1,6 @@
 -r requirements.txt
 # Keep in sync with the dev extra in pyproject.toml.
+python-dotenv>=1,<2
 build>=1
 pytest>=8,<10
 ruff>=0.11,<1

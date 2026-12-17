@@ -15,6 +15,7 @@ from mcp import Client, StdioServerParameters
 
 from .__main__ import _timeout
 from .ai import AIError, CommandContext, CommandInterpreter
+from .ai.approval import SPEED_TOOLS, requires_confirmation
 from .ai.models import ToolInvocation
 from .ai.providers.openai import DEFAULT_MODEL, OpenAIProvider
 from .demo import DemoBackend
@@ -49,7 +50,13 @@ def _parse_args(
         "-write",
         "--write",
         action="store_true",
-        help="Enable writes; live writes require approval.",
+        help="Enable writes; only speed increases require confirmation.",
+    )
+    parser.add_argument(
+        "-confirm-all",
+        "--confirm-all",
+        action="store_true",
+        help="Confirm every live write, instead of only speed increases.",
     )
     parser.add_argument(
         "-model", "--model", help="Override PYTRAIN_MCP_MODEL and the default model."
@@ -126,9 +133,23 @@ def _target(args, *, source_launcher: Path | None = None):
     return StdioServerParameters(command=sys.executable, args=cmd, env=env)
 
 
-async def _approve_live(invocation: ToolInvocation, *, read_line=None) -> bool:
-    # An exact per-call approval, not an AI-generated confirmation or a queued
-    # unattended command. Never approve a live write from piped input.
+async def _approve_live(
+    invocation: ToolInvocation, *, read_line=None, confirm_all=False, preview_speed=None
+) -> bool:
+    # The user selects a local policy; a model never chooses its approval class.
+    # Piped input still cannot authorize live writes, including sounds and reset.
+    if not sys.stdin.isatty():
+        print("Live writes require an interactive terminal.", file=sys.stderr)
+        return False
+    preview = None
+    if not confirm_all and invocation.name in SPEED_TOOLS and requires_confirmation(invocation):
+        if preview_speed is not None:
+            try:
+                preview = await preview_speed(invocation)
+            except Exception:
+                pass
+    if not confirm_all and not requires_confirmation(invocation, preview):
+        return True
     print(
         "LIVE CONTROL: "
         + invocation.name
@@ -136,9 +157,6 @@ async def _approve_live(invocation: ToolInvocation, *, read_line=None) -> bool:
         + json.dumps(invocation.arguments, ensure_ascii=True, sort_keys=True),
         file=sys.stderr,
     )
-    if not sys.stdin.isatty():
-        print("Live writes require an interactive terminal.", file=sys.stderr)
-        return False
     try:
         prompt = "Submit this command? [y/N] "
         answer = await read_line(prompt) if read_line else input(prompt)
@@ -222,6 +240,22 @@ async def _set_command_echo(client, enabled: bool) -> bool:
     return actual
 
 
+def _selection_request(command):
+    match = re.fullmatch(
+        r"\s*(?:please\s+)?(?:select|choose|focus on)\s+(.+?)[.!?]*\s*", command, re.IGNORECASE
+    )
+    if not match:
+        return None
+    target = re.sub(r"^(?:the|my)\s+", "", match.group(1), flags=re.IGNORECASE).strip()
+    exact = re.fullmatch(r"(engine|train)\s+(?:TMCC(?: ID)?\s+)?#?(\d+)", target, re.IGNORECASE)
+    if exact:
+        return {"scope": exact.group(1).casefold(), "tmcc_id": int(exact.group(2))}
+    scope = "train" if target.casefold().startswith("train ") else "engine"
+    if scope == "train":
+        target = target[6:].strip()
+    return {"query": target, "scope": scope}
+
+
 async def _console(args, interpreter, *, set_echo=None, read_command=None, on_timing=None):
     context = (
         CommandContext("engine", args.engine)
@@ -232,6 +266,18 @@ async def _console(args, interpreter, *, set_echo=None, read_command=None, on_ti
     )
 
     async def process(command):
+        nonlocal context
+        selection = _selection_request(command)
+        if selection is not None:
+            try:
+                context = await interpreter.resolve_selection(**selection)
+            except (AIError, ValueError) as exc:
+                context = None
+                interpreter.clear_reference()
+                print(str(exc), file=sys.stderr)
+                return 1
+            print(f"Selected {context.scope} {context.tmcc_id}.")
+            return 0
         echo = _echo_request(command)
         echo_slash = command.strip().casefold().partition(" ")[0] in {
             "/echo",
@@ -330,8 +376,27 @@ async def _run(args, *, source_launcher: Path | None = None, console=None, appro
             read_timeout_seconds=max(args.startup_timeout + 10, 35),
         ) as client:
 
+            async def preview_speed(invocation):
+                args = invocation.arguments
+                result = await client.call_tool(
+                    "preview_engine_speed",
+                    {
+                        "scope": args.get("scope", "engine"),
+                        "tmcc_id": args["tmcc_id"],
+                        "speed": args["speed"],
+                    },
+                )
+                if result.is_error or not isinstance(result.structured_content, dict):
+                    return None
+                return result.structured_content
+
             async def approve(invocation):
-                return await _approve_live(invocation, read_line=approval_reader)
+                return await _approve_live(
+                    invocation,
+                    read_line=approval_reader,
+                    confirm_all=args.confirm_all,
+                    preview_speed=preview_speed,
+                )
 
             interpreter = CommandInterpreter(
                 client,

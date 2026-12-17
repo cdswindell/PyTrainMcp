@@ -80,7 +80,7 @@ def test_resolve_then_write_with_confirmation_and_selection():
     assert result.executions[-1].status == "simulated"
     assert demo.events[-1]["action"] == "momentum"
     assert demo.events[-1]["data"] == 6
-    assert len(provider.requests[0][2]) == 33
+    assert len(provider.requests[0][2]) == 34
     assert '"scope": "engine", "tmcc_id": 60' in provider.requests[0][0]
     approval.assert_awaited_once()
     invocation = approval.call_args.args[0]

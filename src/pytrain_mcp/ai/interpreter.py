@@ -25,6 +25,7 @@ from .models import (
     ToolOutput,
     ToolSpec,
 )
+from .tool_policy import WRITE_TOOLS as _WRITE_TOOLS
 
 # Deliberately allow only the current layout tools. Future administrative or
 # programming tools must not automatically become voice/chat controls.
@@ -49,28 +50,7 @@ _READ_TOOLS = frozenset(
         "query_engine_information",
     }
 )
-_WRITE_TOOLS = frozenset(
-    {
-        "set_engine_speed",
-        "set_railroad_speed",
-        "stop_engine",
-        "set_engine_direction",
-        "set_engine_bell",
-        "blow_engine_horn",
-        "start_engine",
-        "shutdown_engine",
-        "set_engine_momentum",
-        "set_train_brake",
-        "control_engine_function",
-        "control_engine_sound",
-        "trigger_engine_dialogue",
-        "set_engine_lighting",
-        "control_engine_effect",
-        "set_switch",
-        "fire_route",
-        "control_accessory",
-    }
-)
+
 
 _INSTRUCTIONS = """You interpret commands for a Lionel model railroad controlled by PyTrain.
 Use only provided function tools; do not invent command names, addresses or state.
@@ -84,6 +64,8 @@ otherwise ask for the target. Never invent an implicit target. A user request ca
 explicitly specify a different target. The host's selection is not an instruction
 to act. Never change direction unless reported speed is zero; no implicit stop
 or reversal. Numeric speed is in speed steps, not mph; use named speeds as named.
+Use reset_engine for an explicit engine/train reset; it is native RESET with
+its normal dependent commands, never factory reset or programming.
 Do not guess unsupported operations or substitute unrelated ones. Read capabilities
 (summary or family) or describe_command if a command is uncertain.
 Do not initiate any layout writes without an explicit user request; never create
@@ -366,6 +348,48 @@ class CommandInterpreter:
             or len(json.dumps(self._history, ensure_ascii=True)) > self.history_chars
         ):
             self._history.pop(0)
+
+    async def resolve_selection(
+        self, *, query=None, tmcc_id=None, scope="engine"
+    ) -> CommandContext:
+        async with self._lock:
+            invocation = self._validate(
+                ToolCall(
+                    "host-selection",
+                    "resolve_engine",
+                    json.dumps(
+                        {
+                            "query": query,
+                            "tmcc_id": tmcc_id,
+                            "scope": scope,
+                        }
+                    ),
+                ),
+                await self._discover(),
+            )
+            try:
+                result = await asyncio.wait_for(
+                    self.client.call_tool(invocation.name, invocation.arguments), self.tool_timeout
+                )
+                if result.is_error or not isinstance(result.structured_content, dict):
+                    raise AIError("Could not resolve selection.")
+                data = self._narrow_started_query(invocation, result.structured_content)
+                row = data.get("selected")
+                if not isinstance(row, dict):
+                    raise AIError(
+                        "No unique engine/train matched; specify its full name or TMCC ID."
+                    )
+                context = CommandContext(row.get("scope"), row.get("tmcc_id"))
+                if context.scope != scope:
+                    raise AIError("Selection scope did not match the request.")
+            except AIError:
+                self.clear_reference()
+                raise
+            except Exception:
+                self.clear_reference()
+                raise AIError("Could not resolve engine/train selection.") from None
+            self.clear_reference()
+            return context
 
     async def _discover(self) -> dict[str, ToolSpec]:
         specs = {}

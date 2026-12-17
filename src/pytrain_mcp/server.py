@@ -142,6 +142,7 @@ def create_server(
     demo: bool = False,
     write: bool = False,
     echo_control: Callable[[bool], Awaitable[bool]] | None = None,
+    speed_preview: Callable[[Scope, int, int | str], Awaitable[dict]] | None = None,
 ) -> MCPServer:
     """Register tools; optionally let the caller supply startup and cleanup callbacks.
 
@@ -171,6 +172,23 @@ def create_server(
         annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
         structured_output=True,
     )
+
+    if speed_preview is not None:
+
+        @read_only
+        async def preview_engine_speed(
+            tmcc_id: ComponentId,
+            speed: Annotated[int, Field(strict=True, ge=0, le=199)]
+            | Literal[
+                "stop_hold", "roll", "slow", "restricted", "medium", "limited", "normal", "highball"
+            ],
+            scope: Literal["engine", "train"] = "engine",
+        ) -> dict[str, Any]:
+            """Preview exact current/pending/requested speed steps without sending commands."""
+            try:
+                return await speed_preview(scope, tmcc_id, speed)
+            except BackendError:
+                raise ToolError("Could not preview engine/train speed.") from None
 
     if echo_control is not None:
 

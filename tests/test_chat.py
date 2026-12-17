@@ -106,7 +106,7 @@ def test_confirm_live_exact_command(monkeypatch, answer, expected, capsys):
     monkeypatch.setattr(chat.sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _: answer)
     invocation = ToolInvocation("blow_engine_horn", {"tmcc_id": 60}, False, "call-1")
-    assert asyncio.run(chat._approve_live(invocation)) is expected
+    assert asyncio.run(chat._approve_live(invocation, confirm_all=True)) is expected
     assert "blow_engine_horn" in capsys.readouterr().err
 
 
@@ -260,5 +260,85 @@ def test_console_shut_her_down_uses_last_target_and_shows_it(monkeypatch):
         assert "[no selection]" in prompts[0]
         assert "[last engine 60]" in prompts[1]
         assert '"tmcc_id": 60' in provider.requests[1][0]
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Select the Amtrak switcher.", {"query": "Amtrak switcher", "scope": "engine"}),
+        ("please choose engine 737", {"tmcc_id": 737, "scope": "engine"}),
+        ("Focus on train TMCC ID 1!", {"tmcc_id": 1, "scope": "train"}),
+        ("select train freight", {"query": "freight", "scope": "train"}),
+        ("Reset", None),
+    ],
+)
+def test_natural_selection_syntax(text, expected):
+    assert chat._selection_request(text) == expected
+
+
+@pytest.mark.parametrize("write", [True, False])
+def test_select_amtrak_then_reset_uses_resolved_focus(monkeypatch, write):
+    async def exercise():
+        backend = chat.DemoBackend()
+        row = dict(
+            backend._rows["engine"][0],
+            tmcc_id=737,
+            road_name="Amtrak SW1",
+            road_number="0737",
+            engine_type="diesel switcher",
+            engine_class="switcher",
+        )
+        backend._rows["engine"].append(row)
+        provider = ScriptedProvider(
+            ModelTurn(calls=(call("reset_engine", {"tmcc_id": 737}),)), ModelTurn("Reset queued.")
+        )
+        reader = AsyncMock(side_effect=AssertionError("Reset must not prompt"))
+        monkeypatch.setattr(chat.sys.stdin, "isatty", lambda: True)
+        prompts = []
+        commands = iter(["Select the Amtrak switcher.", "Reset", "q"])
+
+        async def read(prompt):
+            prompts.append(prompt)
+            return next(commands)
+
+        async with chat.Client(chat.create_server(backend, demo=True, write=True)) as client:
+
+            async def approve(invocation):
+                return await chat._approve_live(invocation, read_line=reader)
+
+            interpreter = chat.CommandInterpreter(
+                client, provider, write=write, remember_control_target=True, approve=approve
+            )
+            assert (
+                await chat._console(chat._parse_args(["-demo"]), interpreter, read_command=read)
+                == 0
+            )
+        assert "[engine 737]" in prompts[1]
+        assert len(provider.requests) == 1
+        assert '"tmcc_id": 737' in provider.requests[0][0]
+        assert bool(backend.events) is write
+        reader.assert_not_called()
+
+    asyncio.run(exercise())
+
+
+def test_failed_natural_selection_clears_previous_focus(monkeypatch):
+    async def exercise():
+        provider = ScriptedProvider(ModelTurn("Which engine?"))
+        prompts = []
+        commands = iter(["select engine 60", "select nonexistent engine", "Reset", "q"])
+
+        async def read(prompt):
+            prompts.append(prompt)
+            return next(commands)
+
+        async with chat.Client(chat.create_server(chat.DemoBackend(), demo=True)) as client:
+            interpreter = chat.CommandInterpreter(client, provider)
+            await chat._console(chat._parse_args(["-demo"]), interpreter, read_command=read)
+        assert "[engine 60]" in prompts[1]
+        assert "[no selection]" in prompts[2]
+        assert len(provider.requests) == 1
 
     asyncio.run(exercise())

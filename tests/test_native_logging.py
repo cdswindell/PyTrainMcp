@@ -66,6 +66,11 @@ class FakeBackend(DemoBackend):
         super().__init__()
     async def set_command_echo(self, enabled):
         return enabled
+    async def preview_engine_speed(self, scope, tmcc_id, speed):
+        return {
+            "scope": scope, "tmcc_id": tmcc_id,
+            "current_speed": 0, "target_speed": 0, "requested_speed": speed,
+        }
     async def start(self):
         from pytrain.utils.logging_manager import LoggingManager
         root = logging.getLogger()

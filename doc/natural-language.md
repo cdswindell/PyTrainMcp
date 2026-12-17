@@ -189,7 +189,7 @@ Descriptive control targets such as "Amtrak switcher" can combine road-name
 words with the roster's reported engine type/class. This does not infer equipment
 types from model names: missing metadata or multiple distinct matching identities
 requires clarification. Corroborated Bluetooth identity grouping and exact TMCC
-ID precedence still apply. A resolved target still requires live-write approval.
+ID precedence still apply. A resolved target still passes the local write-approval policy below.
 
 ## Follow-ups to approved controls
 
@@ -293,12 +293,52 @@ logging go to stderr; `--trace` separately shows AI/MCP
 tool calls and results. Normal PyTrain defaults are retained for serial
 settings. Never select direct Base mode while another server is managing
 that Base. The dedicated stdio MCP subprocess owns the native runtime. This is not
-a network-facing MCP server. Each live write shows the exact tool name and
-arguments (including default scope), and requires an affirmative interactive
-terminal response. Piped input cannot approve a live write. The operator
+a network-facing MCP server. Speed increases show the exact tool name/arguments
+and require an affirmative interactive terminal response. Other available controls
+use the local policy below and skip the prompt by default. Piped input cannot authorize live writes. The operator
 should verify the target, exact arguments and physical layout before confirming.
 Do not rely on the AI for emergency stopping. Normal PyTrain/PyCab controls
 remain independent of the AI service.
+
+## Confirmation policy
+
+Both consoles require `-write` and an interactive terminal for live controls.
+Only requests that increase engine/train speed require confirmation by default.
+Startup, shutdown, reset, stop, direction, sounds, switches, routes, accessories,
+and other available controls run without a prompt after validation.
+
+Numeric and named speed requests use a fresh native speed preview. Named speeds
+use PyTrain's own protocol tables, also used when dispatching the command. The
+requested steps are compared with reported current speed and any lower pending
+target; cancelling a deceleration therefore still requires approval. Zero and
+`stop_hold` need no prompt. If a positive speed change cannot be classified from
+fresh state, it requires confirmation. Reported steps do not confirm physical
+movement. These are snapshots, not an atomic guarantee against later changes.
+
+The local policy cannot expand the tool allowlist. Native `reset_engine` is
+available with writes enabled; factory/programming and broadcast reset tools
+remain outside the interpreter's allowlist. Schema checks, target resolution,
+reference binding, fresh identity checks, duplicate prevention and uncertain
+receipt handling still apply. Commands are not automatically retried.
+
+Use `-confirm-all` (or `--confirm-all`) to confirm every live write:
+
+```bash
+cli/pytrain-voice.py -write -confirm-all
+cli/pytrain-chat.py -write -confirm-all
+```
+
+Demo controls remain simulated. Embedded hosts still supply their own approval
+callback; this default policy belongs to the standalone consoles.
+
+### Selecting by voice or text
+
+Say or type `Select the Amtrak switcher`, `choose engine 737`, or `select train 1`.
+The console resolves the target directly, without asking the language model, and
+shows `[engine 737]` after a unique resolution. Subsequent requests such as
+`Reset` receive that explicit selection. Missing or ambiguous selections clear
+focus and request a more specific target. Merely discussing an engine does not
+select it. `/engine`, `/train` and `/clear` continue to work as before.
 
 ## Use from a host application
 

@@ -466,6 +466,34 @@ class NativeBackend:
 
         return await self._read(get)
 
+    async def preview_engine_speed(self, scope: Scope, tmcc_id: int, speed: int | str) -> dict:
+        """Read current/pending speed and resolve requested steps without sending."""
+        if scope not in ("engine", "train") or not _validate_id(scope, tmcc_id):
+            raise BackendError("Invalid speed-preview target.")
+
+        def preview(runtime):
+            from .controls import resolve_speed_steps
+
+            native_scope = self._scope(scope)
+            state = runtime.store.query(native_scope, tmcc_id)
+            snapshot = self._snapshot(scope, state)
+            if (
+                snapshot is None
+                or snapshot["tmcc_id"] != tmcc_id
+                or snapshot.get("is_known") is False
+                or runtime.store.query(native_scope, tmcc_id) is not state
+            ):
+                raise BackendError("Speed preview target is unavailable.")
+            return {
+                "scope": scope,
+                "tmcc_id": tmcc_id,
+                "requested_speed": resolve_speed_steps(snapshot, speed),
+                "current_speed": snapshot.get("speed"),
+                "target_speed": snapshot.get("target_speed"),
+            }
+
+        return await self._read(preview)
+
     async def execute(
         self,
         scope: Scope,

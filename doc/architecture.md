@@ -17,7 +17,9 @@ shared dispatcher enforces the CLI interval and checks it fits the native range.
 The catalog currently includes 217 semantic entries: 24 original focused actions
 plus 193 D–G entries. Three AUX3 choices are explicitly unsupported; two entries
 are native information/status queries. These are command entries, not MCP tool
-counts. The server exposes33 tools: 15 read/query tools and18 opt-in controls.
+counts. Generic servers expose 39 tools: 15 read/query and 24 opt-in controls.
+The language interpreter allowlists 15 reads and 19 controls, including native
+RESET; standalone native servers add one local echo diagnostic tool.
 `list_capabilities` supports family filtering and compact summary; family tools
 use literal command choices from the manifest and reject cross-family actions.
 
@@ -114,7 +116,9 @@ arguments locally against their JSON schemas, and the MCP/native backend
 retains its own validation and submission rules.
 
 Write invocation needs explicit write enablement and an asynchronous application
-approval function; CLI live writes require terminal confirmation. The demo can
+approval function. The console's local policy prompts only for speed increases (or positive speed
+changes that cannot be classified). Other available controls run without a
+prompt; `-confirm-all` restores confirmation for every live write. The demo can
 automatically approve simulated operations. Model sessions and bounded tool
 loops are scoped to one utterance, with optional host-supplied engine/train
 selection or the separately revalidated last approved target when enabled.
@@ -260,3 +264,21 @@ shown and enters the same context, schema, identity and approval path. Phase
 measurements distinguish capture/transcription from interpretation and approval.
 No partial transcript or transcription error is executed. Streaming, TTS and
 PyCab/Deck-specific input bindings remain separate follow-up work.
+
+
+## Console confirmation policy
+
+`ai.approval.requires_confirmation` classifies validated controls locally.
+Only speed increases prompt by default. A native read-only
+`preview_engine_speed` tool returns fresh current/pending steps and the desired
+steps resolved with the same upstream tables and limits used by dispatch.
+The console compares against the lower current/pending speed. Unknown positive
+changes prompt; zero and stop-hold do not. Preview never sends a command and is
+not exposed as a model-selected tool. Embedded hosts keep their own callbacks.
+Interactive input, write permission, schemas, identity and reference checks
+still apply. `-confirm-all` prompts for every live control.
+
+Explicit select/choose/focus-on requests bypass the language model and invoke
+the existing resolver through `CommandInterpreter.resolve_selection`. Only a
+unique resolver result becomes console focus. Ambiguity clears focus. The next
+control receives this host selection and undergoes the usual identity checks.

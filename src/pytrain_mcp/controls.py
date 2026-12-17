@@ -6,6 +6,38 @@ from .backend import BackendError, Scope
 from .catalog import list_capabilities, native_enum, resolve_command
 
 
+def resolve_speed_steps(snapshot: dict[str, Any], requested: int | str) -> int:
+    """Resolve named speeds using the same upstream tables used for dispatch."""
+    protocol = snapshot.get("control")
+    if protocol not in ("legacy", "tmcc", "cab-1"):
+        raise BackendError("Unknown engine control protocol.")
+    if isinstance(requested, str):
+        from pytrain.protocol.tmcc1.tmcc1_constants import TMCC1_SPEED_MAP
+        from pytrain.protocol.tmcc2.tmcc2_constants import TMCC2_SPEED_MAP
+
+        name = requested.upper()
+        if name not in (
+            "STOP_HOLD",
+            "ROLL",
+            "SLOW",
+            "RESTRICTED",
+            "MEDIUM",
+            "LIMITED",
+            "NORMAL",
+            "HIGHBALL",
+        ):
+            raise BackendError("Unknown railroad speed.")
+        requested = (TMCC2_SPEED_MAP if protocol == "legacy" else TMCC1_SPEED_MAP)[name]
+    ceiling = 199 if protocol == "legacy" else 31
+    for key in ("speed_limit", "max_speed"):
+        limit = snapshot.get(key)
+        if type(limit) is int and limit >= 0:
+            ceiling = min(ceiling, limit)
+    if type(requested) is not int or not 0 <= requested <= ceiling:
+        raise BackendError("Speed exceeds the supported range or configured limit.")
+    return requested
+
+
 def build_request(
     scope: Scope,
     address: int,
@@ -20,13 +52,11 @@ def build_request(
 
     from pytrain.protocol.command_req import CommandReq
     from pytrain.protocol.tmcc1.tmcc1_constants import (
-        TMCC1_SPEED_MAP,
         TMCC1AuxCommandEnum,
         TMCC1EngineCommandEnum,
         TMCC1SwitchCommandEnum,
     )
     from pytrain.protocol.tmcc2.tmcc2_constants import (
-        TMCC2_SPEED_MAP,
         TMCC2EngineCommandEnum,
         TMCC2RouteCommandEnum,
     )
@@ -91,29 +121,10 @@ def build_request(
         if legacy:
             names.update(bell_on="BELL_ON", bell_off="BELL_OFF", startup_delayed="START_UP_DELAYED")
         if action.startswith("railroad_"):
-            name = action.removeprefix("railroad_").upper()
-            if name not in (
-                "STOP_HOLD",
-                "ROLL",
-                "SLOW",
-                "RESTRICTED",
-                "MEDIUM",
-                "LIMITED",
-                "NORMAL",
-                "HIGHBALL",
-            ):
-                raise BackendError("Unknown railroad speed.")
-            speed_map = TMCC2_SPEED_MAP if legacy else TMCC1_SPEED_MAP
-            data = speed_map[name]
+            data = resolve_speed_steps(snapshot, action.removeprefix("railroad_"))
             action = "speed"
         if action == "speed":
-            ceiling = 199 if legacy else 31
-            for key in ("speed_limit", "max_speed"):
-                limit = snapshot.get(key)
-                if type(limit) is int and limit >= 0:
-                    ceiling = min(ceiling, limit)
-            if not 0 <= data <= ceiling:
-                raise BackendError("Speed exceeds the supported range or configured limit.")
+            data = resolve_speed_steps(snapshot, data)
         if action in ("forward", "reverse") and snapshot.get("speed") != 0:
             raise BackendError("Stop the engine before changing direction.")
     elif scope == "switch":

@@ -340,7 +340,7 @@ def test_voice_approval_uses_async_terminal_reader_with_same_policy(monkeypatch)
     invocation = chat.ToolInvocation(
         "start_engine", {"scope": "engine", "tmcc_id": 88}, False, "call"
     )
-    assert asyncio.run(chat._approve_live(invocation, read_line=reader)) is True
+    assert asyncio.run(chat._approve_live(invocation, read_line=reader, confirm_all=True)) is True
     reader.assert_awaited_once()
     input_mock.assert_not_called()
 

@@ -31,6 +31,7 @@ openai = ["openai>=2,<3", "python-dotenv>=1,<2"]
 native = ["pytrain-ogr>=2.17.14,<3"]
 voice = ["openai>=2,<3", "python-dotenv>=1,<2", "sounddevice>=0.5,<1"]
 dev = [
+    "python-dotenv>=1,<2",
     "build>=1",
     "pytest>=8,<10",
     "ruff>=0.11,<1",
