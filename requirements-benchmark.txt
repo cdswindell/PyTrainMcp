@@ -1,0 +1,8 @@
+# Optional speech benchmark environment; run pip from this checkout root.
+# Install core/voice dependencies without the standard PyTrain native extra.
+-e .[voice]
+faster-whisper>=1,<2
+# faster-whisper 1.2.1 still uses metadata_errors, removed in PyAV 19.
+av>=11,<19
+# macOS wheels currently stop at 0.3.44; Linux also offers newer builds.
+vosk>=0.3.44,<1

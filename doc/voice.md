@@ -397,3 +397,10 @@ continues to invalidate startup assumptions. The model cannot interchange stop
 and shutdown, infer either broadcast from a subset/question, add unrelated
 writes, or repeat the broadcast under the same request. Global broadcasts remain
 standalone; compound requests containing them are not fast-path controls.
+
+## Comparing speech recognizers
+
+Use the separate [speech benchmark](speech-benchmark.md) to record reusable test
+phrases and compare OpenAI, Vosk and CPU faster-whisper. It records/replays audio
+without creating a layout-control session. Benchmark recordings persist on disk;
+normal voice-console audio remains in memory.
