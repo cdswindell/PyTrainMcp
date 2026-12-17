@@ -43,7 +43,10 @@ Run directly from a GitHub checkout using `cli/pytrain-chat.py` or
 load the checkout's `src` directory; no installation of PyTrainMcp,
 editable or otherwise, is needed. Use your existing virtual environment,
 preferably outside the checkout. `requirements.txt` installs only the
-dependencies, including OpenAI for the chat console.
+dependencies, including OpenAI for the chat console and standard PyTrain
+(`pytrain-ogr>=2.17.14,<3`) for live layouts. To upgrade an existing source
+environment, run `python -m pip install --upgrade -r requirements.txt`.
+Package installations keep native support in the optional `native` extra.
 
 If you have installed a built PyTrainMcp package into your environment, use
 the equivalent `pytrain-chat` and `pytrain-mcp` console commands instead.
@@ -61,11 +64,11 @@ It has no network connection to PyTrain, and all roster data is simulated.
 
 ### Connect to a real layout
 
-If PyTrain is not already available in your Python environment, install the
-optional native dependency (standard PyTrain distribution):
+The source requirements include PyTrain. To install or upgrade only the native
+dependency (standard PyTrain distribution), use:
 
 ```bash
-python -m pip install 'pytrain-ogr>=2.17.12,<3'
+python -m pip install --upgrade 'pytrain-ogr>=2.17.14,<3'
 ```
 
 Select exactly one connection mode. For an existing running PyTrain server, use

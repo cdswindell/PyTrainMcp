@@ -144,8 +144,8 @@ do not share it.
 ## Connect to the real layout
 
 ```bash
-# Only if PyTrain is not already available in your environment:
-python -m pip install 'pytrain-ogr>=2.17.12,<3'
+# Source requirements include PyTrain; to install/upgrade it separately:
+python -m pip install --upgrade 'pytrain-ogr>=2.17.14,<3'
 python cli/pytrain-chat.py -client --trace
 python cli/pytrain-chat.py -server YOUR_PYTRAIN_SERVER --trace
 ```

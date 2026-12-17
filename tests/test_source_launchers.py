@@ -124,6 +124,8 @@ def test_source_requirements_match_package_dependencies():
         }
 
     assert requirements("requirements.txt") == set(
-        project["dependencies"] + project["optional-dependencies"]["openai"]
+        project["dependencies"]
+        + project["optional-dependencies"]["openai"]
+        + project["optional-dependencies"]["native"]
     )
     assert requirements("requirements-dev.txt") == set(project["optional-dependencies"]["dev"])

@@ -28,7 +28,7 @@ dependencies = [
 
 [project.optional-dependencies]
 openai = ["openai>=2,<3", "python-dotenv>=1,<2"]
-native = ["pytrain-ogr>=2.17.12,<3"]
+native = ["pytrain-ogr>=2.17.14,<3"]
 dev = [
     "build>=1",
     "pytest>=8,<10",

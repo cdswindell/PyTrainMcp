@@ -52,8 +52,8 @@ Demo mode needs no PyTrain installation or layout connection. Before switching
 to a real layout, install native support in the same environment:
 
 ```bash
-# Only if PyTrain is not already available:
-python -m pip install 'pytrain-ogr>=2.17.12,<3'
+# Install or upgrade native support when not using the source requirements:
+python -m pip install --upgrade 'pytrain-ogr>=2.17.14,<3'
 ```
 
 Choose exactly one startup mode:
