@@ -256,10 +256,11 @@ for received-command echoing or `-debug` for PyTrain debug logging (native
 output is sent to stderr). Existing long options `--discover`, `--server`,
 and `--base` remain supported, as do `--demo` and chat-specific options.
 Live mode starts the existing native MCP subprocess. Reads are enabled by default;
-Simple selected-target commands such as `Reset`, `Ring the bell once`, and
-`Shut her down silently` now use local parsing and receipt acknowledgments with
-zero interpretation-model requests. Identity and speed-approval checks still
-apply. Named or complex requests use the model. `-no-fast-controls` disables this;
+Simple selected-target commands such as `Reset` and `Ring the bell once`, plus
+named controls such as `Fire up Biden` and `start my Amtrak switcher`, use local
+parsing and receipt acknowledgments with zero interpretation-model requests.
+Named controls use fresh roster resolution; identity and speed-approval checks
+still apply. Complex requests use the model. `-no-fast-controls` disables this;
 see [supported forms and latency diagnostics](doc/voice.md#faster-selected-target-controls).
 
 `-write` enables controls. Only speed increases, or positive speed changes that

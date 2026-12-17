@@ -1,4 +1,4 @@
-"""Exact single-intent controls for a host-selected engine/train; no fuzzy matching."""
+"""Exact single-intent controls with selected or freshly resolved targets."""
 
 import json
 import re
@@ -9,7 +9,7 @@ _MODIFIER = r"silently|without dialog(?:ue)?|without announcements|immediate(?:l
 _SPEED = r"[0-9]{1,3}|stop_hold|roll|slow|restricted|medium|limited|normal|highball"
 
 
-def local_control(command: str, context: CommandContext | None):
+def _selected_control(command: str, context: CommandContext | None):
     """Return one exact intent, or defer the whole utterance to the language model."""
     if context is None:
         return None
@@ -34,7 +34,7 @@ def local_control(command: str, context: CommandContext | None):
         label = "Bell " + args["state"]
     else:
         start = re.fullmatch(
-            rf"(?:start up|startup|fire up)(?: {target})?(?: ({_MODIFIER}))?", text
+            rf"(?:start(?: up)?|startup|fire up)(?: {target})?(?: ({_MODIFIER}))?", text
         )
         shutdown = re.fullmatch(
             rf"(?:shut(?: {target})? down|shutdown(?: {target})?)(?: ({_MODIFIER}))?", text
@@ -64,16 +64,156 @@ def local_control(command: str, context: CommandContext | None):
     return LocalControlSession(tool, args, label)
 
 
+def local_control(command: str, context: CommandContext | None):
+    """Plan a complete selected or named intent; never execute a parsed prefix."""
+    selected = _selected_control(command, context)
+    if selected is not None:
+        return selected
+    text = " ".join(command.casefold().strip().split()).rstrip(".!?")
+    text = re.sub(r"^please ", "", text)
+    text = re.sub(r",? please$", "", text)
+    tool = label = None
+    args = {}
+    target = None
+    lifecycle = re.fullmatch(
+        rf"(start(?: up)?|startup|fire up|shut down|shutdown) (.+?)(?: ({_MODIFIER}))?", text
+    )
+    shutdown = re.fullmatch(rf"shut (.+?) down(?: ({_MODIFIER}))?", text)
+    if lifecycle or shutdown:
+        if lifecycle:
+            verb, target, modifier = lifecycle.groups()
+            starting = verb in ("start", "start up", "startup", "fire up")
+        else:
+            target, modifier = shutdown.groups()
+            starting = False
+        tool, label = ("start_engine", "Startup") if starting else ("shutdown_engine", "Shutdown")
+        args["sequence"] = (
+            "auto" if modifier is None else "delayed" if modifier == "delayed" else "immediate"
+        )
+    elif match := re.fullmatch(r"(reset|stop) (.+)", text):
+        verb, target = match.groups()
+        tool, label = ("reset_engine", "Reset") if verb == "reset" else ("stop_engine", "Stop")
+    elif match := re.fullmatch(rf"set (.+?) to ({_SPEED})(?: speed| steps)?", text):
+        target, speed = match.groups()
+        tool = "set_engine_speed" if speed.isascii() and speed.isdecimal() else "set_railroad_speed"
+        args["speed"] = int(speed) if tool == "set_engine_speed" else speed
+        label = "Speed " + speed
+    elif match := re.fullmatch(r"ring (.+?)(?:'s|’s) bell once", text):
+        target = match.group(1)
+        tool, label = "set_engine_bell", "Bell ding"
+        args["state"] = "ding"
+    elif match := re.fullmatch(r"turn (.+?)(?:'s|’s) bell (on|off)", text):
+        target, state = match.groups()
+        tool, label = "set_engine_bell", "Bell " + state
+        args["state"] = state
+    if target is None:
+        return None
+    resolution = _target_resolution(target)
+    if resolution is None:
+        return None
+    return LocalControlSession(tool, args, label, resolution=resolution)
+
+
+def _target_resolution(target):
+    """Accept literal name slots, rejecting references and compound/timed clauses."""
+    target = re.sub(r"^(?:the|my) ", "", target)
+    if not re.fullmatch(r"[\w][\w '’-]*", target):
+        return None
+    words = set(re.findall(r"[^\W_]+", target))
+    if words & {
+        "and",
+        "then",
+        "if",
+        "unless",
+        "when",
+        "after",
+        "before",
+        "until",
+        "while",
+        "not",
+        "don",
+        "never",
+        "without",
+        "with",
+        "except",
+        "but",
+        "or",
+        "all",
+        "every",
+        "both",
+        "each",
+        "once",
+        "twice",
+        "times",
+        "second",
+        "seconds",
+        "minute",
+        "minutes",
+        "hour",
+        "hours",
+        "in",
+        "her",
+        "him",
+        "his",
+        "its",
+        "it",
+        "this",
+        "that",
+        "these",
+        "other",
+        "another",
+        "previous",
+        "last",
+        "those",
+        "speed",
+        "silently",
+        "immediate",
+        "immediately",
+        "delayed",
+        "please",
+    }:
+        return None
+    scope = "engine"
+    prefix = re.fullmatch(r"(engine|locomotive|train) (.+)", target)
+    if prefix:
+        scope = "train" if prefix.group(1) == "train" else "engine"
+        target = prefix.group(2)
+    if target in {"engine", "locomotive", "train"}:
+        return None
+    exact = re.fullmatch(r"(?:tmcc(?: id)? )?([0-9]{1,4})", target)
+    # Bare numbers are roster queries (e.g. road numbers), never inferred IDs.
+    if exact and (prefix or target.startswith("tmcc ")):
+        return {"tmcc_id": int(exact.group(1)), "query": None, "scope": scope}
+    return {"query": target, "tmcc_id": None, "scope": scope}
+
+
 class LocalControlSession:
     """Propose through the interpreter's normal pipeline; report only its receipt."""
 
-    def __init__(self, tool, args, label):
+    def __init__(self, tool, args, label, *, resolution=None):
         self.tool, self.args, self.label = tool, args, label
-        self.proposed = False
+        self.resolution = resolution
+        self.stage = "resolve" if resolution is not None else "control"
 
     async def next(self, outputs):
-        if not self.proposed:
-            self.proposed = True
+        if self.stage == "resolve":
+            self.stage = "resolved"
+            return ModelTurn(
+                calls=(ToolCall("local-resolve", "resolve_engine", json.dumps(self.resolution)),)
+            )
+        if self.stage == "resolved":
+            if len(outputs) != 1:
+                raise AIError("No unique local control target was resolved.")
+            row = outputs[0].output.get("selected")
+            if not isinstance(row, dict):
+                raise AIError("No unique local control target was resolved.")
+            target = CommandContext(row.get("scope"), row.get("tmcc_id"))
+            if target.scope != self.resolution["scope"]:
+                raise AIError("The resolved target scope did not match the request.")
+            self.args.update(scope=target.scope, tmcc_id=target.tmcc_id)
+            self.stage = "control"
+        if self.stage == "control":
+            self.stage = "receipt"
             return ModelTurn(calls=(ToolCall("local-control", self.tool, json.dumps(self.args)),))
         if len(outputs) != 1 or outputs[0].output.get("status") not in ("submitted", "simulated"):
             raise AIError("The local control did not return a recognized receipt.")

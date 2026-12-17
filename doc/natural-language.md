@@ -302,13 +302,15 @@ remain independent of the AI service.
 
 ## Faster simple controls
 
-The consoles parse exact single-intent commands on an explicitly selected or
-freshly remembered engine/train locally. `Reset`, `Ring the bell once`,
+The consoles parse exact single-intent commands on an explicitly selected,
+freshly remembered, or freshly resolved named engine/train locally. `Reset`, `Ring the bell once`,
 `Shut her down silently`, `Stop` and `set her to slow speed` avoid interpretation
 model requests and use a local receipt acknowledgment. They retain discovered
 schema validation, identity reads, write permission and the console approval
-policy. Named/compound/unsupported requests keep the full model path; no local
-prefix is executed. Use `-no-fast-controls` to disable this optimization.
+policy. `Fire up Biden`, `start my Amtrak switcher` and `set Biden to slow speed`
+use the existing roster resolver before proposing the control. Missing/ambiguous
+names block and request clarification; names never default to the selected engine.
+Compound/unsupported requests keep the full model path; no local prefix is executed. Use `-no-fast-controls` to disable this optimization.
 See [voice latency and supported forms](voice.md#faster-selected-target-controls).
 
 ## Startup and shutdown dialogue

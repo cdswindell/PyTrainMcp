@@ -286,9 +286,13 @@ control receives this host selection and undergoes the usual identity checks.
 
 ## Local control planning and latency
 
-`ai.fast_controls.local_control` parses only a complete single-intent utterance
-with a supplied engine/train context. Its session proposes one normal tool call
-and formats the accepted MCP receipt. The interpreter runs that call through its
+`ai.fast_controls.local_control` parses only a complete single-intent utterance.
+Selected-target sessions propose one normal control call. Named-target sessions
+first propose `resolve_engine`, consume its selected result, then propose one
+control call and format the accepted MCP receipt. Resolution output passes through
+normal ambiguity/correlation/session-startup checks, and the selected identity
+must match the fresh pre-approval snapshot. Literal name resolution supersedes an
+older selection; it does not reinterpret pronouns within roster names. The interpreter runs that call through its
 existing validation, limits, reference binding, approval, dispatch and uncertain
 receipt paths. Local plans always revalidate identity before/after approval,
 including when remembered-target tracking is disabled. Effective context is
@@ -296,9 +300,11 @@ computed after revalidating a remembered identity, so a newer named control wins
 over an older host selection. The model is not used as a retry for a local error.
 
 Standalone consoles enable this option by default with `-no-fast-controls` as an
-opt-out. Embedded interpreters retain `fast_controls=False`. Missing selection,
-explicit names, unsupported wording and compound requests defer in full to the
-provider session. Read-only mode never creates a local write plan. There is no
+opt-out. Embedded interpreters retain `fast_controls=False`. Missing unnamed
+selection, unsupported wording and compound requests defer in full to the
+provider session. Missing/ambiguous literal names block locally without retry or
+substitution of another target. Explicit engine/train IDs use resolver exact-ID
+precedence; bare numbers remain roster queries. Read-only mode never creates a local write plan. There is no
 model/tool-catalog cache, weakened check, speculative action or partial transcript.
 
 `InterpretationResult` includes model request count, local-plan flag and monotonic

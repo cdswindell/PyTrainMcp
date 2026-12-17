@@ -497,6 +497,7 @@ class CommandInterpreter:
         applied: list[tuple[str, _ControlTarget, str]] = []
         resolved_targets: set[CommandContext] = set()
         session_resolution = False
+        local_resolved_identity = None
         target_reference = (
             re.search(
                 r"\b(?:her|him|it|its|his|this engine|that engine|this train|that train|"
@@ -641,6 +642,10 @@ class CommandInterpreter:
             local_session = (
                 local_control(command, context) if self.fast_controls and self.write else None
             )
+            if local_session is not None and local_session.resolution is not None:
+                # Literal name slots are bound to their fresh resolver result, not
+                # the previous selection or pronouns found inside a roster name.
+                target_reference = False
             session = local_session or self.provider.session(
                 instructions, prompt, deepcopy(tuple(tools.values()))
             )
@@ -744,6 +749,14 @@ class CommandInterpreter:
                             snapshot = await read_target(target)
                         except AIError as exc:
                             return finish("blocked", str(exc))
+                        if (
+                            local_resolved_identity is not None
+                            and snapshot != local_resolved_identity
+                        ):
+                            return finish(
+                                "blocked",
+                                "The resolved target's identity changed. Specify the target again.",
+                            )
                         previous = self._last_control_target
                         receipt = self._started_targets.get(target)
                         if previous is None or previous.context != target:
@@ -806,13 +819,20 @@ class CommandInterpreter:
                     data = self._narrow_started_query(invocation, data)
                     if data.get("resolution_source") == "session_startup_submission":
                         session_resolution = True
+                    if local_session is not None and local_session.resolution is not None:
+                        session_resolution = True
                     selected = data.get("selected")
                     if isinstance(selected, dict):
                         try:
                             resolved_targets.add(
                                 CommandContext(selected.get("scope"), selected.get("tmcc_id"))
                             )
-                        except ValueError:
+                            if local_session is not None and local_session.resolution is not None:
+                                local_resolved_identity = _control_identity(
+                                    CommandContext(selected.get("scope"), selected.get("tmcc_id")),
+                                    {"component": selected},
+                                )
+                        except (ValueError, AIError):
                             return finish("blocked", "The resolver returned an invalid target.")
                 status = data.get("status")
                 if not invocation.read_only and status not in ("submitted", "simulated"):

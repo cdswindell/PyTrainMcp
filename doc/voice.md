@@ -136,11 +136,15 @@ follow-ups. A unique resolver result updates the displayed selection.
 ## Faster selected-target controls
 
 Both voice and text consoles recognize a bounded set of complete, single-intent
-commands locally when an engine/train is selected or freshly remembered from a
-successful control. Examples:
+commands locally when an engine/train is selected, freshly remembered from a
+successful control, or explicitly named in the command. Examples:
 
 | Command | Operation |
 |---|---|
+| `Fire up Biden` / `start my Amtrak switcher` | Resolve name, then normal startup |
+| `Shut my Amtrak switcher down silently` | Resolve name, then immediate shutdown |
+| `Set Biden to slow speed` | Resolve name, then approved named speed |
+| `Ring Biden's bell once` | Resolve name, then bell ding |
 | `Reset` | Native reset |
 | `Ring the bell once` | Bell ding |
 | `Turn the bell on` / `bell off` | Bell state |
@@ -162,12 +166,44 @@ speed-increase approval, tool limits and uncertain-delivery handling. This works
 with `-confirm-all` too. `-no-control-context` disables remembered-target use but
 still allows local commands on an explicit selection, with fresh identity reads.
 
-A missing target, a name such as Amtrak/Biden, a compound or conditional request,
-or wording outside this grammar goes to the existing model path in full; no
-fragment is executed locally. Failed local execution is never retried through
-the model. Say `Select my Amtrak switcher` first to use local follow-ups.
+Named forms cover startup (`start`, `start up`, `startup`, `fire up`), shutdown,
+reset, stop, named/numeric speed and possessive bell commands. They call the
+existing `resolve_engine` tool with a literal name/description, then check the
+resolved identity against fresh state before approval. Correlated aliases and
+session-startup narrowing retain the same rules. Ambiguous/missing names request
+clarification; they never fall back to the current selection or retry via the
+model. No nickname/spelling guesses or roster cache are introduced.
+
+Use `engine 88`, `locomotive TMCC ID 737` or `train 1` for explicit addresses;
+a bare number is resolved as a roster query, never inferred to be a TMCC ID.
+Names default to engine scope; prefix `train` for a named train. The newest
+successful named control becomes the remembered target for `her`/`it` follow-ups.
+
+A missing unnamed target, compound/conditional request, contextual target such as
+"the other locomotive", or wording outside this grammar goes to the existing
+model path in full; no fragment is executed locally. Failed local execution is
+never retried through the model. Selecting first remains optional for named
+commands and useful for bare follow-ups.
 `-no-fast-controls` (also `--no-fast-controls`) restores model interpretation for
 all controls; embedded interpreters opt in with `fast_controls=True`.
 
 Compare the same selected-target commands with and without `-no-fast-controls`
 using `-voice-timings`. No real-layout latency target has been established yet.
+
+## Remaining fast-path limits
+
+| Request | Current handling |
+|---|---|
+| Roster/state questions and follow-up filtering | Model and read tools |
+| Relative speed such as "a little faster" | Model; normal speed approval still applies |
+| Horn/whistle, direction, momentum/brakes, lights, couplers/effects | Model and existing control tools |
+| Switches, routes and accessories | Model and existing control tools |
+| Multiple actions, conditions or delayed execution | Model, subject to existing tool limits and availability |
+| Unclear/ambiguous named target in a recognized local command | Clarify; no write or model retry |
+
+The fast path does not add tool capabilities, aliases, fuzzy names, scheduling,
+background automation or execution of partial transcripts. Broadcast/programming
+tools remain outside the interpreter's current control allowlist.
+Common horn/whistle and lighting commands are useful next additions if timing
+logs show they are frequent model fallbacks. Streaming transcription and Deck
+input handling address separate parts of voice latency.
