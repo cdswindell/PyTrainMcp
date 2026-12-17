@@ -580,3 +580,16 @@ These additions are read-only train understanding, not train creation, assignmen
 or programming. Boost and Brake operating support remains deferred for the
 user's further research. Tests use inert buffers and mocked transports; no layout
 commands are sent by the suite.
+
+## Shared environment settings
+
+With the updated PyTrain package installed, the app merges `LIONEL_API_KEY`,
+`PROD_INFO_URL`, and `OPENAI_API_KEY` from the configuration cache's `shared.env`
+before reading its local `.env`. Other settings remain local. Point every app at
+the same absolute `PYTRAIN_CACHE_DIR`; the common file is
+`$PYTRAIN_CACHE_DIR/config/shared.env` (`CONFIG_CACHE_DIR` overrides this location).
+Seed it with `pytrain-env seed --from /path/to/.env`; repeat for additional source
+files to fill missing keys, or add `--replace` to update existing shared values.
+Explicit process environment overrides still win at runtime. Restart consumers
+after changes. The existing trusted-LAN cache connection pulls only these three keys from the
+selected PyTrain server; it adds no encryption, certificates, or client setup. See [PyTrain shared environment documentation](https://github.com/cdswindell/PyLegacy/blob/master/doc/shared-environment.md).

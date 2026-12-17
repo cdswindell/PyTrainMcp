@@ -17,3 +17,4 @@ dist/
 .DS_Store
 pytrain.history
 pytrain.log*
+.env.lock

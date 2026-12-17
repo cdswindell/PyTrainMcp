@@ -304,9 +304,12 @@ async def _run(args, *, source_launcher: Path | None = None, console=None, appro
 
 def _load_env(*, source_launcher: Path | None = None) -> None:
     # Select exactly one file; never search parent directories or the host's
-    # package installation. The standalone MCP server does not load this file.
+    # package installation.
     directory = source_launcher.resolve().parents[1] if source_launcher else Path.cwd()
     path = directory / ".env"
+    from .environment import merge_environment
+
+    merge_environment(path)
     if not path.is_file():
         return
     try:

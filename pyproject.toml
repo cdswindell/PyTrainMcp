@@ -21,6 +21,7 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Application Frameworks",
 ]
 dependencies = [
+    "python-dotenv>=1,<2",
     "mcp>=2.3,<3",
     "anyio>=4.9,<5",
     "jsonschema>=4.20,<5",

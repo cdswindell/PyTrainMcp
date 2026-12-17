@@ -21,6 +21,9 @@ def read_voice_feature_config(path: Path) -> VoiceFeatureConfig:
     """
     path = Path(path)
     try:
+        from .environment import merge_environment
+
+        merge_environment(path)
         if not path.is_file():
             return VoiceFeatureConfig(path, False, "Voice is disabled: its .env file is missing.")
         from dotenv import dotenv_values
@@ -29,7 +32,7 @@ def read_voice_feature_config(path: Path) -> VoiceFeatureConfig:
         key = values.get("OPENAI_API_KEY")
     except ImportError:
         return VoiceFeatureConfig(path, False, "Voice dependencies are not installed.")
-    except (OSError, UnicodeError):
+    except (OSError, UnicodeError, ValueError):
         return VoiceFeatureConfig(
             path, False, "Voice is disabled: its .env file could not be read."
         )

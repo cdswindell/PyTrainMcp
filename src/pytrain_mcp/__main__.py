@@ -7,6 +7,7 @@ import os
 import sys
 from contextlib import asynccontextmanager
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 import anyio
 
@@ -140,6 +141,9 @@ def main(argv: list[str] | None = None) -> int:
     """Console entry point. Never print diagnostics on protocol stdout."""
     args = _parse_args(argv)
     try:
+        from .environment import load_environment
+
+        load_environment(Path.cwd() / ".env")
         asyncio.run(_serve(args))
     except KeyboardInterrupt:
         return 130
