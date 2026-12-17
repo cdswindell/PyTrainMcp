@@ -337,6 +337,14 @@ stops further controls and cannot undo earlier submissions. See
 [compound requests](voice.md#compound-fast-requests) and
 [additional controls](voice.md#couplers-smoke-relative-sound-controls-and-layout-commands).
 
+`Shutdown all engines` is an explicit standalone fast command for immediate
+Legacy and TMCC/CAB-1 engine broadcast shutdown. It runs without a confirmation
+prompt under the default interactive `-write` policy (`-confirm-all` still prompts).
+It requires no selected engine and cannot be inferred from a subset or individual
+engine request. Broadcasts in compound requests are not enabled. Read-only and
+backend checks remain; a queued receipt does not prove physical execution.
+See [shutdown-all behavior](voice.md#compound-fast-requests).
+
 ## Startup and shutdown dialogue
 
 "Start up silently" and "shut her down silently" request the native immediate

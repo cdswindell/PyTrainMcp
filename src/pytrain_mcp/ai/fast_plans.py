@@ -21,9 +21,9 @@ def layout_identity(data, scope, address):
 
 
 def plan_scope(plan):
-    return {"set_switch": "switch", "fire_route": "route"}.get(plan.tool) or (
-        plan.resolution["scope"] if plan.resolution is not None else plan.args["scope"]
-    )
+    return {"set_switch": "switch", "fire_route": "route", "shutdown_all_engines": "broadcast"}.get(
+        plan.tool
+    ) or (plan.resolution["scope"] if plan.resolution is not None else plan.args["scope"])
 
 
 class PreparedControls:

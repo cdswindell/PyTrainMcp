@@ -273,6 +273,10 @@ Couplers, smoke, RPM/labor/effects/volume steps, explicit switch/route IDs and u
 three fully recognized compound clauses also use the fast path. `Louder`/`quieter`
 adjust overall volume. `Then` orders submissions without waiting for physical or
 dialog completion. See [compound examples](doc/voice.md#compound-fast-requests).
+`Shutdown all engines` is now a standalone fast command: immediate Legacy and
+TMCC/CAB-1 engine broadcast, without a default confirmation prompt in interactive
+`-write` mode. It requires no engine selection; `-confirm-all` still asks.
+Physical shutdown is not confirmed by submission.
 
 `-write` enables controls. Only speed increases, or positive speed changes that
 cannot be classified, prompt in interactive sessions. Other available controls,

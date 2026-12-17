@@ -13,6 +13,20 @@ _MODIFIER = r"silently|without dialog(?:ue)?|without announcements|immediate(?:l
 _SPEED = r"[0-9]{1,3}|stop_hold|roll|slow|restricted|medium|limited|normal|highball"
 
 
+def broadcast_shutdown_arguments(command):
+    """Require a complete, explicit layout-wide request; no subsets or questions."""
+    text = " ".join(command.casefold().strip().split()).rstrip(".!?")
+    text = re.sub(r"^(?:(?:can|could|would) you (?:please )?|please )", "", text)
+    text = re.sub(r",? please$", "", text)
+    target = r"(?:all(?: the| my)? (?:engines|locomotives)|every (?:engine|locomotive))"
+    modifier = r"silently|without dialog(?:ue)?|without announcements|immediate(?:ly)?"
+    if re.fullmatch(
+        rf"(?:(?:shut down|shutdown) {target}|shut {target} down)(?: (?:{modifier}))?", text
+    ):
+        return {"protocols": ["legacy", "tmcc"], "sequence": "immediate"}
+    return None
+
+
 def _selected_control(command: str, context: CommandContext | None):
     """Return one exact intent, or defer the whole utterance to the language model."""
     if context is None:
@@ -73,6 +87,8 @@ def _single_control(command: str, context: CommandContext | None):
     text = " ".join(command.casefold().strip().split()).rstrip(".!?")
     text = re.sub(r"^please ", "", text)
     text = re.sub(r",? please$", "", text)
+    if arguments := broadcast_shutdown_arguments(command):
+        return LocalControlSession("shutdown_all_engines", arguments, "Shutdown all engines")
     if match := re.fullmatch(
         r"(?:(?:set|throw) )?(?:the )?(?:switch|turnout) #?([0-9]{1,2}) "
         r"(?:to )?(thru|through|straight|out|diverge|diverging)",
@@ -167,6 +183,8 @@ def local_control(command: str, context: CommandContext | None):
         plan = _single_control(clause, virtual)
         if plan is None:
             return None
+        if plan.tool == "shutdown_all_engines" and len(clauses) != 1:
+            return None  # Broadcast is a standalone request, never an inferred clause.
         scope = plan_scope(plan)
         plan.inherit = scope in ("engine", "train") and plan.resolution is None
         if previous_layout and plan.inherit:
@@ -298,6 +316,16 @@ class LocalControlSession:
             return ModelTurn(calls=(ToolCall("local-control", self.tool, json.dumps(self.args)),))
         if len(outputs) != 1 or outputs[0].output.get("status") not in ("submitted", "simulated"):
             raise AIError("The local control did not return a recognized receipt.")
+        if self.tool == "shutdown_all_engines":
+            if outputs[0].output["status"] == "simulated":
+                return ModelTurn(
+                    "Shutdown-all broadcast simulated for Legacy and TMCC/CAB-1 engines. "
+                    "No physical command was sent."
+                )
+            return ModelTurn(
+                "Shutdown-all broadcast queued for Legacy and TMCC/CAB-1 engines. "
+                "Physical execution is not confirmed."
+            )
         target = f"{self.args['scope']} {self.args['tmcc_id']}"
         if outputs[0].output["status"] == "simulated":
             return ModelTurn(f"{self.label} simulated for {target}. No physical command was sent.")

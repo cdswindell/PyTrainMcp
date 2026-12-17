@@ -11,6 +11,7 @@ WRITE_TOOLS = frozenset(
         "blow_engine_horn",
         "start_engine",
         "shutdown_engine",
+        "shutdown_all_engines",
         "set_engine_momentum",
         "set_train_brake",
         "control_engine_function",

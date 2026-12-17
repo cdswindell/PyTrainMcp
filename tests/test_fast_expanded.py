@@ -349,7 +349,7 @@ def test_labor_adjustment_rejects_unknown_levels_and_unsupported_protocol(labor,
     assert result.status != "completed" and not backend.events
 
 
-def test_broadcast_shutdown_reports_unsupported_without_provider_or_dispatch():
+def test_broadcast_shutdown_is_local_without_roster_queries():
     result, backend = asyncio.run(
         run(
             ScriptedProvider(),
@@ -360,8 +360,9 @@ def test_broadcast_shutdown_reports_unsupported_without_provider_or_dispatch():
             approve=AsyncMock(return_value=True),
         )
     )
-    assert result.status == "blocked" and "Broadcast shutdown is not enabled" in result.text
-    assert not result.executions and result.model_requests == 0 and not backend.events
+    assert result.status == "completed" and result.model_requests == 0
+    assert [event.invocation.name for event in result.executions] == ["shutdown_all_engines"]
+    assert backend.events[0]["operation"] == "shutdown"
 
 
 def test_initialization_errors_identify_stage_without_exception_payload():

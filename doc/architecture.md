@@ -365,5 +365,24 @@ there is no arbitrary CLI or new throttle operation. Labor state must be known,
 and native send-time recalculation retains clamping. Overall volume uses existing
 native master-volume increment/decrement aliases. Console tool budget sixteen
 accommodates three preflighted clauses plus remembered-target and per-write reads;
-embedded defaults remain unchanged. Unsupported broadcast shutdown is blocked
-explicitly; stage-specific initialization errors report class, never payload.
+embedded defaults remain unchanged. Stage-specific initialization errors report
+class, never payload.
+
+
+## Explicit shutdown-all console control
+
+`shutdown_all_engines` is the sole broadcast added to the interpreter's write
+allowlist. `broadcast_shutdown_arguments` recognizes complete explicit global
+shutdown wording and supplies immediate Legacy plus TMCC arguments. The fast
+session submits one broadcast without an engine resolver or stale remembered-target
+read. The native backend retains its existing address-99 construction, ramp
+preemption, protocol/runtime validation and uncertain-delivery handling.
+
+Model proposals are also gated by this same explicit standalone intent. A named
+subset, individual engine, question or compound cannot select broadcast shutdown.
+The full model batch rejects other writes and semantically duplicate broadcasts
+before any write occurs. Normal write and console approval gates still apply;
+default non-speed policy skips the prompt, while confirm-all remains opt-in.
+Approved attempts clear startup/last-target assumptions even on uncertain delivery;
+successful application is processed in submission order for memory consistency.
+No native layout control is exercised by offline tests.

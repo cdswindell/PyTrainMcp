@@ -15,7 +15,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from ..identity import normalize_bt_id, resolve_identity
-from .fast_controls import local_control
+from .fast_controls import broadcast_shutdown_arguments, local_control
 from .fast_plans import layout_identity
 from .models import (
     AIError,
@@ -69,6 +69,10 @@ to act. For an explicit direction request use set_engine_direction; the native
 command handles stopping. Do not require reported speed zero or insert a separate
 stop or speed command unless explicitly requested. Never infer an unrequested
 reversal. Numeric speed is in speed steps, not mph; use named speeds as named.
+Use shutdown_all_engines only for an explicit layout-wide shutdown request,
+such as "shutdown all engines". It broadcasts immediate shutdown to Legacy and
+TMCC/CAB-1 engines. Never use it for an individual engine, a subset of the roster,
+a question or an inferred follow-up. It is a standalone request, not a compound clause.
 Use reset_engine for an explicit engine/train reset; it is native RESET with
 its normal dependent commands, never factory reset or programming.
 Use native engine_sound_rpm_up/down for RPM changes and engine_sound_labor_up/down
@@ -503,7 +507,7 @@ class CommandInterpreter:
         call_ids: set[str] = set()
         writes: set[str] = set()
         controlled: list[_ControlTarget | None] = []
-        applied: list[tuple[str, _ControlTarget, str]] = []
+        applied: list[tuple[str, _ControlTarget | None, str]] = []
         resolved_targets: set[CommandContext] = set()
         session_resolution = False
         local_resolved_identities = {}
@@ -591,6 +595,11 @@ class CommandInterpreter:
                     controlled[-1] if None not in controlled and len(unique) == 1 else None
                 )
                 for name, target, receipt_status in applied:
+                    if name == "shutdown_all_engines":
+                        self._started_targets.clear()
+                        continue
+                    if target is None:
+                        continue
                     if name not in ("start_engine", "shutdown_engine"):
                         continue
                     for key, previous in tuple(self._started_targets.items()):
@@ -617,20 +626,13 @@ class CommandInterpreter:
                 local_session is not None,
             )
 
-        if re.fullmatch(
-            r"(?:please\s+)?(?:shutdown|shut down) all(?: the)? engines[.!?]*", command.casefold()
-        ):
-            return finish(
-                "blocked",
-                "Broadcast shutdown is not enabled in voice/chat. "
-                "Specify individual engine names or TMCC IDs.",
-            )
+        broadcast_request = broadcast_shutdown_arguments(command)
         initialization_stage = "discover MCP tools"
         try:
             tools = await measured("MCP discovery/state/control", self._discover())
             if not tools:
                 return finish("error", "No authorized PyTrain MCP tools are available.")
-            remembered = self._last_control_target
+            remembered = None if broadcast_request is not None else self._last_control_target
             # A named, approved control can supersede an older host selection.
             # execute() clears this memory when the host selection changes.
             using_remembered = remembered is not None
@@ -740,11 +742,36 @@ class CommandInterpreter:
             try:
                 for call in turn.calls:
                     invocation = self._validate(call, tools)
+                    if (
+                        broadcast_request is not None
+                        and not invocation.read_only
+                        and invocation.name != "shutdown_all_engines"
+                    ):
+                        raise ValueError(
+                            "A shutdown-all request authorizes only the shutdown broadcast."
+                        )
+                    if invocation.name == "shutdown_all_engines":
+                        selected_protocols = {
+                            "tmcc" if protocol == "cab-1" else protocol
+                            for protocol in invocation.arguments["protocols"]
+                        }
+                        if (
+                            broadcast_request is None
+                            or selected_protocols != {"legacy", "tmcc"}
+                            or invocation.arguments.get("sequence") != "immediate"
+                        ):
+                            raise ValueError(
+                                "An explicit standalone layout-wide immediate shutdown is required."
+                            )
                     if invocation.call_id in call_ids:
                         raise ValueError("Duplicate call ID.")
                     call_ids.add(invocation.call_id)
                     if not invocation.read_only:
-                        key = invocation.name + json.dumps(invocation.arguments, sort_keys=True)
+                        key = (
+                            invocation.name
+                            if invocation.name == "shutdown_all_engines"
+                            else invocation.name + json.dumps(invocation.arguments, sort_keys=True)
+                        )
                         if key in writes:
                             raise ValueError("Repeated write invocation.")
                         writes.add(key)
@@ -877,6 +904,11 @@ class CommandInterpreter:
                             await verify_layout(invocation)
                         except AIError as exc:
                             return finish("blocked", str(exc))
+                if invocation.name == "shutdown_all_engines":
+                    # An approved broadcast attempt invalidates startup assumptions
+                    # even if delivery is subsequently uncertain.
+                    self._started_targets.clear()
+                    self._last_control_target = None
                 try:
                     result = await asyncio.wait_for(
                         measured(
@@ -930,7 +962,7 @@ class CommandInterpreter:
                 events.append(ToolExecution(invocation, status, data))
                 if not invocation.read_only:
                     controlled.append(snapshot)
-                    if snapshot is not None:
+                    if snapshot is not None or invocation.name == "shutdown_all_engines":
                         applied.append((invocation.name, snapshot, status))
                 if invocation.name == "resolve_engine" and not data.get("selected"):
                     candidates = [

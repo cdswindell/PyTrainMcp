@@ -203,8 +203,9 @@ using `-voice-timings`. No real-layout latency target has been established yet.
 | Unclear/ambiguous named target in a recognized local command | Clarify; no write or model retry |
 
 The fast path does not add fuzzy names, general scheduling,
-background automation or execution of partial transcripts. Broadcast/programming
-tools remain outside the interpreter's current control allowlist.
+background automation or execution of partial transcripts. Only explicit shutdown-all
+is exposed as a broadcast; other broadcast/programming tools remain outside the
+interpreter's current control allowlist.
 Relative driving adjustments and couplers are possible future local additions.
 Streaming transcription and Deck input handling address separate parts of voice
 latency.
@@ -350,8 +351,24 @@ Conditional requests, timed dependencies and partly recognized compounds use the
 model path in full, with no locally executed prefix. Console limits are eight
 rounds and sixteen tool calls; embedded interpreters retain twelve unless configured.
 
-`Shutdown all engines` is a broadcast command outside the current voice/chat
-allowlist. It now gives a clear blocked response without model or control calls.
+`Shutdown all engines` is now supported as an explicit standalone fast command.
+It sends immediate engine-address 99 shutdown for Legacy and TMCC/CAB-1, without
+an engine-99 roster lookup, per-engine fan-out, TRAIN99, HALT or layout power.
+`Shut all engines down`, `shutdown every engine`, and silent/immediate aliases
+are accepted too. It does not depend on a valid remembered/selected engine.
+
+With `-write` in an interactive live console it runs without a confirmation
+prompt under the default policy. `-confirm-all` remains an explicit strict override.
+Read-only/noninteractive and backend connection/runtime checks still apply.
+The model may use the tool only when the full current request explicitly asks for
+a standalone layout-wide shutdown; subset/individual/question/conditional and
+compound requests cannot select this broadcast. It cannot add other writes or
+repeat the broadcast under the same request. Other global tools remain unexposed.
+
+A submitted or uncertain broadcast invalidates remembered startup submissions and
+last-control assumptions. Physical shutdown is not confirmed and failures never
+retry automatically. For a broadcast inside a compound, ask separately instead.
+
 A timing line showing `preflight path | model requests: 0` means interpretation
 never started. Initialization diagnostics identify the stage and exception class
-without exposing exception payloads. Broadcast control is not enabled by this work.
+without exposing exception payloads.
