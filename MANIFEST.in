@@ -1,0 +1,4 @@
+include requirements*.txt
+include .env.example
+recursive-include cli *.py
+recursive-include doc *.md

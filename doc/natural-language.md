@@ -340,7 +340,8 @@ interpreters are stateless by default; pass `history_turns=6` to enable bounded
 query history (and optionally `history_chars=12000` to set its character budget).
 Call `clear_history()` between query topics and `clear_context()` when changing
 runtimes or explicitly reselecting a target, including the same address. Selection
-changes also clear contextual state automatically. Audio and PyCab UI integration remain future work.
+changes also clear contextual state automatically. The standalone
+[voice console](voice.md) reuses this pipeline; PyCab UI integration remains future work.
 
 ## Limits and privacy
 

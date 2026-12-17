@@ -29,6 +29,7 @@ dependencies = [
 [project.optional-dependencies]
 openai = ["openai>=2,<3", "python-dotenv>=1,<2"]
 native = ["pytrain-ogr>=2.17.14,<3"]
+voice = ["openai>=2,<3", "python-dotenv>=1,<2", "sounddevice>=0.5,<1"]
 dev = [
     "build>=1",
     "pytest>=8,<10",
@@ -39,6 +40,7 @@ dev = [
 [project.scripts]
 pytrain-mcp = "pytrain_mcp.__main__:main"
 pytrain-chat = "pytrain_mcp.chat:main"
+pytrain-voice = "pytrain_mcp.voice:main"
 
 [project.urls]
 Homepage = "https://github.com/cdswindell/PyTrainMcp"

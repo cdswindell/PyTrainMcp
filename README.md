@@ -165,6 +165,22 @@ Create a new attachment/server for a new session; the old backend is single-use.
 See [Architecture](doc/architecture.md#embedding-in-a-host-application) for
 lifecycle and timing details. **No changes to PyCab have been made.**
 
+## Voice console (Phase 2, first milestone)
+
+The standalone `pytrain-voice` console records on demand, transcribes through
+OpenAI, and uses the same interpreter, session targets and live approvals as
+text chat. Enter starts/stops recording; typed commands still work. Audio is
+bounded and held in RAM. See [voice setup, privacy and tests](doc/voice.md).
+
+```bash
+python -m pip install -r requirements-voice.txt
+cli/pytrain-voice.py -demo -voice-timings
+```
+
+The first milestone targets Mac/Linux terminals. Deck hardware-button mapping,
+streaming transcription and spoken responses remain follow-up work; no PyCab
+changes are included.
+
 ## Natural-language console (Phase 1)
 
 The optional `pytrain-chat` application turns typed questions and instructions

@@ -15,9 +15,10 @@ from pytrain_mcp import chat
 ROOT = Path(__file__).resolve().parents[1]
 CHAT = ROOT / "cli" / "pytrain-chat.py"
 SERVER = ROOT / "cli" / "pytrain-mcp.py"
+VOICE = ROOT / "cli" / "pytrain-voice.py"
 
 
-@pytest.mark.parametrize("launcher", [CHAT, SERVER])
+@pytest.mark.parametrize("launcher", [CHAT, SERVER, VOICE])
 def test_source_launcher_uses_checkout_from_other_directory(launcher, tmp_path):
     # -I excludes PYTHONPATH and the current working directory. The launcher
     # itself must make the source package importable, even if a wheel is installed.
@@ -46,7 +47,7 @@ print(sys.modules["pytrain_mcp"].__file__)
     )
 
 
-@pytest.mark.parametrize("launcher", [CHAT, SERVER])
+@pytest.mark.parametrize("launcher", [CHAT, SERVER, VOICE])
 def test_source_launcher_forwards_startup_arguments(launcher, tmp_path):
     result = subprocess.run(
         [sys.executable, str(launcher), "-client", "-base"],
@@ -129,3 +130,23 @@ def test_source_requirements_match_package_dependencies():
         + project["optional-dependencies"]["native"]
     )
     assert requirements("requirements-dev.txt") == set(project["optional-dependencies"]["dev"])
+    assert requirements("requirements-voice.txt") | requirements("requirements.txt") == set(
+        project["dependencies"]
+        + project["optional-dependencies"]["openai"]
+        + project["optional-dependencies"]["native"]
+        + project["optional-dependencies"]["voice"]
+    )
+
+
+def test_voice_launcher_uses_same_source_mcp_sibling(monkeypatch):
+    import runpy
+
+    from pytrain_mcp import voice
+
+    main = Mock(return_value=0)
+    monkeypatch.setattr(voice, "main", main)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path(str(VOICE), run_name="__main__")
+    assert exc.value.code == 0
+    main.assert_called_once_with(source_launcher=SERVER)

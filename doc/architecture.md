@@ -244,3 +244,19 @@ name resolution, per-call validation, fresh identity checks, target binding and
 approval remain mandatory. Focus changes retain the inventory; clearing/restart
 and cancellation drop it. Unknown/stale or uncertain affected entries are removed,
 and no action is retried from this inventory.
+
+
+## Standalone voice input
+
+The voice console injects an asynchronous utterance reader into the text console;
+it does not implement another command executor. Recorder/Transcriber interfaces
+separate bounded microphone capture from OpenAI transcription and interpretation.
+The terminal reader uses cancellable Unix descriptor readiness rather than a
+blocked executor input thread. Only an explicitly stopped, complete utterance is
+uploaded; overflow, timeout, silence and cancellation discard it. PCM/WAV bytes
+stay in memory locally. The transcription client and interpreter provider reuse
+connections, and both model preflights precede layout startup. Completed text is
+shown and enters the same context, schema, identity and approval path. Phase
+measurements distinguish capture/transcription from interpretation and approval.
+No partial transcript or transcription error is executed. Streaming, TTS and
+PyCab/Deck-specific input bindings remain separate follow-up work.

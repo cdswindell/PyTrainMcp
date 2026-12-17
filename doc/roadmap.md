@@ -46,5 +46,18 @@ remain distinct from observed or physically confirmed effects.
 
 Phase 1 natural-language interpretation and a standalone text console are
 implemented, using a provider-neutral MCP client and optional OpenAI adapter.
-Phase 2 standalone audio and Phase 3 PyCab voice integration, plus authenticated
-remote transport, remain future work that can reuse this layer.
+The first Phase 2 standalone voice milestone is implemented below. Streaming,
+Deck-specific input, Phase 3 PyCab voice integration and authenticated remote
+transport remain future work that reuse this layer.
+
+
+## Standalone voice milestone
+
+Implemented the first Phase 2 standalone console, `pytrain-voice`, with explicit
+Enter-to-start/stop capture, OpenAI file transcription, reusable recorder/provider
+interfaces, shared chat/interpreter controls, model preflight, bounded in-memory
+audio, cancellation/failure handling and phase timing output. Source and package
+entry points are supported. Offline tests use fake microphones and mocked HTTP.
+See [voice setup](voice.md). Real microphone/API and Steam Deck testing remain
+operator tasks; hold-to-talk button bindings, streaming, spoken replies and PyCab
+integration remain future work.

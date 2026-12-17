@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 from mcp import Client, StdioServerParameters
@@ -31,10 +32,12 @@ def _id(value: str) -> int:
     raise argparse.ArgumentTypeError("TMCC ID must be between 1 and 9999.")
 
 
-def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+def _parse_args(
+    argv: list[str] | None, *, prog="pytrain-chat", configure_parser=None
+) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         add_help=False,
-        prog="pytrain-chat",
+        prog=prog,
         description="Interpret model railroad commands via local PyTrain MCP.",
     )
     parser.add_argument(
@@ -85,6 +88,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     selection.add_argument(
         "-train", "--train", type=_id, metavar="TMCC_ID", help="Set the selected train."
     )
+    if configure_parser is not None:
+        configure_parser(parser)
     return finalize_connection_options(parser, parser.parse_args(argv), default_client=True)
 
 
@@ -121,7 +126,7 @@ def _target(args, *, source_launcher: Path | None = None):
     return StdioServerParameters(command=sys.executable, args=cmd, env=env)
 
 
-async def _approve_live(invocation: ToolInvocation) -> bool:
+async def _approve_live(invocation: ToolInvocation, *, read_line=None) -> bool:
     # An exact per-call approval, not an AI-generated confirmation or a queued
     # unattended command. Never approve a live write from piped input.
     print(
@@ -135,7 +140,9 @@ async def _approve_live(invocation: ToolInvocation) -> bool:
         print("Live writes require an interactive terminal.", file=sys.stderr)
         return False
     try:
-        return input("Submit this command? [y/N] ").strip().lower() in {"y", "yes"}
+        prompt = "Submit this command? [y/N] "
+        answer = await read_line(prompt) if read_line else input(prompt)
+        return answer.strip().lower() in {"y", "yes"}
     except (EOFError, OSError):
         return False
 
@@ -215,7 +222,7 @@ async def _set_command_echo(client, enabled: bool) -> bool:
     return actual
 
 
-async def _console(args, interpreter, *, set_echo=None):
+async def _console(args, interpreter, *, set_echo=None, read_command=None, on_timing=None):
     context = (
         CommandContext("engine", args.engine)
         if args.engine is not None
@@ -256,11 +263,17 @@ async def _console(args, interpreter, *, set_echo=None):
             args.echo = actual
             print(f"PyTrain command echo {'enabled' if actual else 'disabled'}.")
             return 0
+        started = time.perf_counter()
         try:
             result = await interpreter.execute(command, context=context)
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 1
+        finally:
+            if on_timing is not None:
+                on_timing(
+                    "interpretation/control including approval", time.perf_counter() - started
+                )
         _print_result(result, args.trace)
         return 0 if result.status == "completed" else 1
 
@@ -278,7 +291,8 @@ async def _console(args, interpreter, *, set_echo=None):
                 if context
                 else "no selection"
             )
-            text = input(f"PyTrain [{label}]> ").strip()
+            prompt = f"PyTrain [{label}]> "
+            text = (await read_command(prompt) if read_command else input(prompt)).strip()
         except EOFError:
             return 0
         if not text:
@@ -302,7 +316,7 @@ async def _console(args, interpreter, *, set_echo=None):
             await process(text)
 
 
-async def _run(args, *, source_launcher: Path | None = None):
+async def _run(args, *, source_launcher: Path | None = None, console=None, approval_reader=None):
     provider = OpenAIProvider(model=args.model, timeout=args.ai_timeout)
     try:
         await provider.check_model()
@@ -315,12 +329,16 @@ async def _run(args, *, source_launcher: Path | None = None):
             _target(args, source_launcher=source_launcher),
             read_timeout_seconds=max(args.startup_timeout + 10, 35),
         ) as client:
+
+            async def approve(invocation):
+                return await _approve_live(invocation, read_line=approval_reader)
+
             interpreter = CommandInterpreter(
                 client,
                 provider,
                 write=args.write,
                 demo=args.demo,
-                approve=_approve_demo if args.demo else _approve_live,
+                approve=_approve_demo if args.demo else approve,
                 model_timeout=args.ai_timeout,
                 history_turns=args.history_turns,
                 remember_control_target=not args.no_control_context,
@@ -329,7 +347,7 @@ async def _run(args, *, source_launcher: Path | None = None):
             async def set_echo(enabled):
                 return await _set_command_echo(client, enabled)
 
-            return await _console(args, interpreter, set_echo=set_echo)
+            return await (console or _console)(args, interpreter, set_echo=set_echo)
     finally:
         await provider.aclose()
 

@@ -33,6 +33,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -r requirements-dev.txt
       - run: python cli/pytrain-chat.py --help
+      - run: python cli/pytrain-voice.py --help
       - run: python cli/pytrain-mcp.py --help
       - run: python -m pytest
         env:
@@ -49,6 +50,7 @@ jobs:
       - run: ruff format --check .
       - run: python -m build
       - run: pytrain-chat --help
+      - run: pytrain-voice --help
       - run: pytrain-mcp --help
   native-contract:
     runs-on: ubuntu-latest
