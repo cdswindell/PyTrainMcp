@@ -69,6 +69,12 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="Remember up to N query exchanges (0–20; default 6; 0 disables history).",
     )
     parser.add_argument(
+        "-no-control-context",
+        "--no-control-context",
+        action="store_true",
+        help="Do not remember the last approved engine/train control target.",
+    )
+    parser.add_argument(
         "-trace", "--trace", action="store_true", help="Show local MCP calls and results."
     )
     selection = parser.add_mutually_exclusive_group()
@@ -140,7 +146,7 @@ async def _approve_demo(_invocation: ToolInvocation) -> bool:
 _HELP = (
     "Enter a natural-language command or question. /engine ID, /train ID, "
     "/clear, /help or /quit (also quit or q). "
-    "Query follow-ups use recent history; /clear forgets history and selection."
+    "Query follow-ups use recent history; /clear forgets all targets and history."
 )
 
 
@@ -195,7 +201,14 @@ async def _console(args, interpreter):
     print(_HELP)
     while True:
         try:
-            label = f"{context.scope} {context.tmcc_id}" if context else "no selection"
+            last = interpreter.last_control_target
+            label = (
+                f"last {last.scope} {last.tmcc_id}"
+                if last
+                else f"{context.scope} {context.tmcc_id}"
+                if context
+                else "no selection"
+            )
             text = input(f"PyTrain [{label}]> ").strip()
         except EOFError:
             return 0
@@ -208,7 +221,7 @@ async def _console(args, interpreter):
         elif text.startswith("/"):
             try:
                 context = _selection(text)
-                interpreter.clear_history()
+                interpreter.clear_context()
             except ValueError as exc:
                 print(str(exc), file=sys.stderr)
         else:
@@ -236,6 +249,7 @@ async def _run(args, *, source_launcher: Path | None = None):
                 approve=_approve_demo if args.demo else _approve_live,
                 model_timeout=args.ai_timeout,
                 history_turns=args.history_turns,
+                remember_control_target=not args.no_control_context,
             )
             return await _console(args, interpreter)
     finally:

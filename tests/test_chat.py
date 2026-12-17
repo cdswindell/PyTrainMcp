@@ -110,7 +110,8 @@ def test_confirm_live_exact_command(monkeypatch, answer, expected, capsys):
     assert "blow_engine_horn" in capsys.readouterr().err
 
 
-def test_demo_console_one_shot_with_trace(monkeypatch, capsys, tmp_path):
+@pytest.mark.parametrize("disable_context", [False, True])
+def test_demo_console_one_shot_with_trace(monkeypatch, capsys, tmp_path, disable_context):
     monkeypatch.chdir(tmp_path)
 
     class Provider(ScriptedProvider):
@@ -135,12 +136,14 @@ def test_demo_console_one_shot_with_trace(monkeypatch, capsys, tmp_path):
     assert (
         chat.main(
             ["--demo", "--write", "--trace", "--engine", "60", "--command", "Set momentum to five."]
+            + (["-no-control-context"] if disable_context else [])
         )
         == 0
     )
     captured = capsys.readouterr()
     assert "SIMULATED DEMO" in captured.err
     assert "set_engine_momentum" in captured.err
+    assert ("MCP get_component_state" in captured.err) is not disable_context
     assert "simulated" in captured.err
     assert "Simulated momentum setting." in captured.out
     assert provider.closed
@@ -224,5 +227,38 @@ def test_console_followups_and_clear_are_wired_to_interpreter(monkeypatch):
         assert provider.requests[2][1] == "new topic"
         assert provider.requests[3][1] == "selected?"
         assert '"tmcc_id": 60' in provider.requests[3][0]
+
+    asyncio.run(exercise())
+
+
+def test_console_shut_her_down_uses_last_target_and_shows_it(monkeypatch):
+    inputs = iter(["Start engine 60", "Shut her down", "q"])
+    prompts = []
+
+    def read(prompt):
+        prompts.append(prompt)
+        return next(inputs)
+
+    monkeypatch.setattr("builtins.input", read)
+
+    async def exercise():
+        provider = ScriptedProvider(
+            ModelTurn(calls=(call("start_engine", {"tmcc_id": 60}),)),
+            ModelTurn("Startup queued"),
+            ModelTurn(calls=(call("shutdown_engine", {"tmcc_id": 60}),)),
+            ModelTurn("Shutdown queued"),
+        )
+        approval = AsyncMock(return_value=True)
+        async with chat.Client(
+            chat.create_server(chat.DemoBackend(), demo=True, write=True)
+        ) as client:
+            interpreter = chat.CommandInterpreter(
+                client, provider, write=True, approve=approval, remember_control_target=True
+            )
+            assert await chat._console(chat._parse_args(["-demo"]), interpreter) == 0
+        assert approval.await_count == 2
+        assert "[no selection]" in prompts[0]
+        assert "[last engine 60]" in prompts[1]
+        assert '"tmcc_id": 60' in provider.requests[1][0]
 
     asyncio.run(exercise())

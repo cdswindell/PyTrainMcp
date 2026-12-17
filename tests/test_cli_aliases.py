@@ -38,6 +38,7 @@ def test_shared_options_match(parser, single, double):
         (["-command", "List my diesels"], ["--command", "List my diesels"]),
         (["-history-turns", "0"], ["--history-turns", "0"]),
         (["-trace"], ["--trace"]),
+        (["-no-control-context"], ["--no-control-context"]),
         (["-engine", "37"], ["--engine", "37"]),
         (["-train", "1"], ["--train", "1"]),
     ],

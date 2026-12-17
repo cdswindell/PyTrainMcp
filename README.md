@@ -200,6 +200,11 @@ exchanges within 12,000 characters. `/clear` forgets history and selection;
 `--history-turns 0` disables history. Control attempts and errors clear it, and
 live controls still require per-call approval. See
 [conversational context](doc/natural-language.md#conversational-follow-ups).
+After a successful approved engine/train control, the console separately remembers
+that target for "shut her down"-style follow-ups and shows `[last engine ID]`.
+Identity is revalidated and each live control still requires approval. `/clear`
+forgets it; `-no-control-context` disables it. See
+[control follow-ups](doc/natural-language.md#follow-ups-to-approved-controls).
 
 The console supports `/engine ID`, `/train ID`, `/clear`, `/help`, `/quit`,
 `--engine ID`/ `--train ID`, and an optional one-shot command.

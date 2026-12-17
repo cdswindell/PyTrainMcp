@@ -117,7 +117,8 @@ Write invocation needs explicit write enablement and an asynchronous application
 approval function; CLI live writes require terminal confirmation. The demo can
 automatically approve simulated operations. Model sessions and bounded tool
 loops are scoped to one utterance, with optional host-supplied engine/train
-selection. No implicit target is chosen by the application. Failed or ambiguous
+selection or the separately revalidated last approved target when enabled.
+Targets are never inferred from model prose. Failed or ambiguous
 identity resolution, rejected or invalid calls, repeated writes or tool errors
 stop execution for that utterance. Submitted results and unresolved delivery
 are distinct from physical confirmation. No background AI activity is scheduled.
@@ -183,6 +184,23 @@ clear history. Existing schema/identity validation and live approval boundaries
 remain in the per-request execution path. History is memory-only and is sent to
 the configured AI provider with subsequent requests.
 
+
+## Remembered control identity
+
+The console separately enables `remember_control_target`; embedded interpreters
+default it off. A single target is retained only after a completed request with
+approved controls submitted/simulated for one engine/train. It stores scope,
+exact address, identity metadata, Bluetooth evidence and train membership rather
+than the earlier request, action, or authorization. Fresh bounded MCP reads
+revalidate it before interpretation and around every approval. Identity changes,
+errors, denial, uncertainty, cancellation, clearing, or selection changes discard
+it. Multiple targets/non-engine controls leave no implicit target. A new host
+selection clears this memory; a named approved control replaces an older
+conversational target. Hosts should call `clear_context()` for explicit
+reselection events, including the same address. The prompt visibly labels the
+last controlled target. Local checks block engine/train proposals that conflict
+with the verified target for a pronoun reference. No prior authorization is
+reused. These checks cannot recall a command already submitted or eliminate state changes after the snapshot.
 
 ## Standalone native logging
 

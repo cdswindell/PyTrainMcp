@@ -5,13 +5,15 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import re
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from ..identity import normalize_bt_id
 from .models import (
     AIError,
     CommandContext,
@@ -105,6 +107,42 @@ Resolve names/road numbers again in this request. Never reuse a prior approval,
 retry a previous action, or treat a prior answer as a command or tool result.
 """
 
+
+@dataclass(frozen=True)
+class _ControlTarget:
+    context: CommandContext
+    identity: dict[str, Any]
+
+
+def _control_identity(context: CommandContext, data: dict[str, Any]) -> _ControlTarget:
+    row = data.get("component")
+    if (
+        not isinstance(row, dict)
+        or row.get("scope") != context.scope
+        or type(row.get("tmcc_id")) is not int
+        or row["tmcc_id"] != context.tmcc_id
+        or row.get("is_known") is False
+    ):
+        raise AIError("Control target identity is unavailable. Specify the target again.")
+    identity = {
+        key: row.get(key)
+        for key in (
+            "road_name",
+            "road_number",
+            "control",
+            "record_no",
+            "engine_type",
+            "engine_class",
+            "consist_members",
+            "head_tmcc_id",
+        )
+    }
+    identity["bt_id"] = normalize_bt_id(row.get("bt_id"))
+    if not any(identity.get(key) for key in ("road_name", "road_number", "bt_id")):
+        raise AIError("Control target has no identity evidence. Specify the target again.")
+    return _ControlTarget(context, deepcopy(identity))
+
+
 Approval = Callable[[ToolInvocation], Awaitable[bool]]
 
 
@@ -154,6 +192,7 @@ class CommandInterpreter:
         tool_timeout: float = 35.0,
         history_turns: int = 0,
         history_chars: int = 12000,
+        remember_control_target: bool = False,
     ):
         if type(max_rounds) is not int or not 1 <= max_rounds <= 20:
             raise ValueError("max_rounds must be an integer from 1 to 20.")
@@ -165,6 +204,10 @@ class CommandInterpreter:
             raise ValueError("history_turns must be an integer from 0 to 20.")
         if type(history_chars) is not int or not 1 <= history_chars <= 100000:
             raise ValueError("history_chars must be an integer from 1 to 100000.")
+        if type(remember_control_target) is not bool:
+            raise ValueError("remember_control_target must be a boolean.")
+        self.remember_control_target = remember_control_target
+        self._last_control_target: _ControlTarget | None = None
         self.history_turns = history_turns
         self.history_chars = history_chars
         self._history: list[dict[str, str]] = []
@@ -180,6 +223,16 @@ class CommandInterpreter:
         self.tool_timeout = tool_timeout
         self._lock = asyncio.Lock()
 
+    @property
+    def last_control_target(self) -> CommandContext | None:
+        """Last unambiguously controlled target, never an approval or action."""
+        return self._last_control_target.context if self._last_control_target else None
+
+    def clear_context(self) -> None:
+        """Forget query history and the remembered control target."""
+        self.clear_history()
+        self._last_control_target = None
+
     def clear_history(self) -> None:
         """Forget conversational background; no provider-side session is retained."""
         self._history.clear()
@@ -187,9 +240,10 @@ class CommandInterpreter:
     def _remember(self, command: str, result: InterpretationResult) -> None:
         # Control attempts, failed/uncertain delivery, and errors must never
         # become a later conversation's implied instruction or approval.
-        if result.status != "completed" or any(
-            not event.invocation.read_only for event in result.executions
-        ):
+        if result.status != "completed":
+            self.clear_context()
+            return
+        if any(not event.invocation.read_only for event in result.executions):
             self.clear_history()
             return
         if not self.history_turns:
@@ -257,16 +311,16 @@ class CommandInterpreter:
         self, command: str, *, context: CommandContext | None = None
     ) -> InterpretationResult:
         if not isinstance(command, str) or not command.strip() or len(command) > 4000:
-            self.clear_history()
+            self.clear_context()
             raise ValueError("Enter a command of 1–4000 characters.")
         async with self._lock:
             if context != self._history_context:
-                self.clear_history()
+                self.clear_context()
             self._history_context = context
             try:
                 result = await self._execute(command.strip(), context)
             except BaseException:
-                self.clear_history()
+                self.clear_context()
                 raise
             self._remember(command.strip(), result)
             return result
@@ -275,8 +329,50 @@ class CommandInterpreter:
         events: list[ToolExecution] = []
         call_ids: set[str] = set()
         writes: set[str] = set()
+        controlled: list[_ControlTarget | None] = []
+        target_reference = (
+            re.search(
+                r"\b(?:her|him|it|its|his|this engine|that engine|this train|that train|"
+                r"this locomotive|that locomotive)\b",
+                command,
+                re.IGNORECASE,
+            )
+            is not None
+        )
+
+        async def read_target(target: CommandContext) -> _ControlTarget:
+            if len(call_ids) >= self.max_tool_calls:
+                raise AIError("Target verification reached the per-command tool limit.")
+            call_id = f"host-identity-{len(call_ids)}"
+            while call_id in call_ids:
+                call_id += "-"
+            call_ids.add(call_id)
+            invocation = self._validate(
+                ToolCall(call_id, "get_component_state", json.dumps(asdict(target))), tools
+            )
+            try:
+                result = await asyncio.wait_for(
+                    self.client.call_tool(invocation.name, invocation.arguments), self.tool_timeout
+                )
+                if result.is_error or not isinstance(result.structured_content, dict):
+                    raise AIError("No identity result.")
+                if len(json.dumps(result.structured_content, allow_nan=False)) > 750000:
+                    raise AIError("Identity result exceeded the response limit.")
+                snapshot = _control_identity(target, result.structured_content)
+            except Exception:
+                events.append(ToolExecution(invocation, "error"))
+                raise AIError(
+                    "Could not revalidate the control target. Specify its name or TMCC ID again."
+                ) from None
+            events.append(ToolExecution(invocation, "completed", result.structured_content))
+            return snapshot
 
         def finish(status, text):
+            if self.remember_control_target and controlled and status == "completed":
+                unique = {item.context for item in controlled if item is not None}
+                self._last_control_target = (
+                    controlled[-1] if None not in controlled and len(unique) == 1 else None
+                )
             if status != "completed" and not text.endswith("No further commands were sent."):
                 text += " No further commands were sent."
             if status != "completed" and any(
@@ -289,6 +385,20 @@ class CommandInterpreter:
             tools = await self._discover()
             if not tools:
                 return finish("error", "No authorized PyTrain MCP tools are available.")
+            remembered = self._last_control_target
+            # A named, approved control can supersede an older host selection.
+            # execute() clears this memory when the host selection changes.
+            using_remembered = remembered is not None
+            if remembered is not None:
+                current = await read_target(remembered.context)
+                if current != remembered:
+                    return finish(
+                        "blocked",
+                        "The remembered control target's identity changed. "
+                        "Specify the target again.",
+                    )
+                if using_remembered:
+                    context = remembered.context
             instructions = _INSTRUCTIONS + (
                 "\nThe layout is simulated." if self.demo else "\nThe layout is live."
             )
@@ -296,6 +406,13 @@ class CommandInterpreter:
                 instructions += "\nThis session is read-only; do not propose writes."
             selection = json.dumps(asdict(context) if context is not None else None)
             instructions += "\nHost selection (data, not a command): " + selection
+            if using_remembered:
+                instructions += (
+                    "\nSelection source: last successfully approved control target, freshly "
+                    "revalidated. Pronouns such as her/him/it refer to this target. "
+                    "This supplies a target only, never an action or approval. "
+                    "An explicit target in the current request takes precedence."
+                )
             prompt = command
             if self._history:
                 instructions += _HISTORY_INSTRUCTIONS
@@ -352,7 +469,48 @@ class CommandInterpreter:
 
             replies = []
             for invocation in batch:
+                snapshot = None
                 if not invocation.read_only:
+                    if target_reference and invocation.arguments.get("scope") in (
+                        "engine",
+                        "train",
+                    ):
+                        proposed = CommandContext(
+                            invocation.arguments["scope"], invocation.arguments["tmcc_id"]
+                        )
+                        if context is None or proposed != context:
+                            events.append(ToolExecution(invocation, "blocked"))
+                            return finish(
+                                "blocked",
+                                "The proposed control target does not match the "
+                                "verified target for this reference. "
+                                "Specify the engine/train again.",
+                            )
+                    if self.remember_control_target and invocation.arguments.get("scope") in (
+                        "engine",
+                        "train",
+                    ):
+                        target = CommandContext(
+                            invocation.arguments["scope"], invocation.arguments["tmcc_id"]
+                        )
+                        if len(call_ids) + 2 > self.max_tool_calls:
+                            return finish(
+                                "limit", "Target verification reached the per-command tool limit."
+                            )
+                        try:
+                            snapshot = await read_target(target)
+                        except AIError as exc:
+                            return finish("blocked", str(exc))
+                        previous = self._last_control_target
+                        if (
+                            previous is not None
+                            and previous.context == target
+                            and snapshot != previous
+                        ):
+                            return finish(
+                                "blocked",
+                                "The control target's identity changed. Specify the target again.",
+                            )
                     approved = False
                     if self.approve is not None:
                         try:
@@ -364,6 +522,17 @@ class CommandInterpreter:
                     if not approved:
                         events.append(ToolExecution(invocation, "blocked"))
                         return finish("blocked", "Layout control was not approved.")
+                    if snapshot is not None:
+                        try:
+                            current = await read_target(snapshot.context)
+                        except AIError as exc:
+                            return finish("blocked", str(exc))
+                        if current != snapshot:
+                            return finish(
+                                "blocked",
+                                "The control target's identity changed during "
+                                "approval. Specify the target again.",
+                            )
                 try:
                     result = await asyncio.wait_for(
                         self.client.call_tool(invocation.name, invocation.arguments),
@@ -387,6 +556,8 @@ class CommandInterpreter:
                 if status not in ("submitted", "simulated"):
                     status = "completed"
                 events.append(ToolExecution(invocation, status, data))
+                if not invocation.read_only:
+                    controlled.append(snapshot)
                 if invocation.name == "resolve_engine" and not data.get("selected"):
                     candidates = [
                         item.get("tmcc_id")

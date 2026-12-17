@@ -23,7 +23,7 @@ all examples. Both entry points accept the same arguments.
 
 Every named option accepts a single dash, including `-demo`, `-write`, `-model`,
 `-ai-timeout`, `-startup-timeout`, `-command`, `-history-turns`, `-trace`,
-`-engine`, `-train`, and `-help` (or `-h`). Existing double-dash forms remain
+`-engine`, `-train`, `-no-control-context`, and `-help` (or `-h`). Existing double-dash forms remain
 supported. For example:
 
 ```bash
@@ -142,9 +142,9 @@ Use `--history-turns N` (0–20) to change the number retained, or
 History clears after control attempts, errors, ambiguous/blocked requests, and
 cancellation. It never retains tool calls, tool receipts, reasoning, or approval
 callbacks. Remembered text is untrusted background, not proof of current state
-or authorization. For controls, specify the target in the current request or use
-the explicitly selected engine/train; historical targets do not become a host
-selection. Name/road-number resolution, schema checks, write permissions,
+or authorization. Control targets come from the current request, explicit host
+selection, or the separately verified last approved control target described below;
+query history never selects a control target. Name/road-number resolution, schema checks, write permissions,
 per-call approval, duplicate checks and uncertain-delivery handling still apply
 on every request. No action is automatically retried or approved by history.
 
@@ -160,6 +160,41 @@ words with the roster's reported engine type/class. This does not infer equipmen
 types from model names: missing metadata or multiple distinct matching identities
 requires clarification. Corroborated Bluetooth identity grouping and exact TMCC
 ID precedence still apply. A resolved target still requires live-write approval.
+
+## Follow-ups to approved controls
+
+After a completed request with approved, submitted/simulated controls for one
+engine or train, the console remembers that target separately from query history:
+
+```text
+PyTrain [no selection]> Start up my Amtrak switcher
+Submit this command? [y/N] y
+PyTrain [last engine 737]> Shut her down
+Submit this command? [y/N] y
+```
+
+The remembered target supplies identity context for pronouns such as "her" or
+"it", never a command or an approval. A named, approved control replaces the
+previous conversational target, even if an older explicit selection was active.
+A subsequent `/engine ID` or `/train ID` explicitly replaces that target.
+The current request can explicitly name a different target. For a control using
+pronouns (her/him/it) or "this/that engine/train", a proposed engine/train address
+that differs from the verified reference target is blocked before approval.
+The interpreter re-reads the exact target before using it in a subsequent
+request and checks identity before and after approval, immediately before
+submitting a control. Changed/missing identity evidence or train membership,
+read failures, denial, errors, uncertainty, and cancellation clear the target.
+Checks use the normal tool timeout and count toward the per-request tool limit.
+These are snapshot checks, not a guarantee against a change after verification
+or proof of physical execution.
+
+Requests controlling multiple distinct targets or non-engine/train equipment do
+not establish a remembered target. `/clear`, `/engine ID`, `/train ID`, and a
+restart clear it. Only one target is kept, in memory for this interpreter/session.
+`-history-turns 0` disables query history independently; use
+`-no-control-context` to disable remembered control targets. Embedded
+interpreters opt in with `remember_control_target=True`; call `clear_context()`
+when changing runtime or when all contextual state should be forgotten.
 
 ## Connect to the real layout
 
@@ -243,8 +278,9 @@ call IDs. This enables future providers and deterministic test providers without
 an OpenAI dependency. Each request uses a fresh provider session. Reusable
 interpreters are stateless by default; pass `history_turns=6` to enable bounded
 query history (and optionally `history_chars=12000` to set its character budget).
-Call `clear_history()` between topics or runtime changes. Selection changes also
-clear history automatically. Audio and PyCab UI integration remain future work.
+Call `clear_history()` between query topics and `clear_context()` when changing
+runtimes or explicitly reselecting a target, including the same address. Selection
+changes also clear contextual state automatically. Audio and PyCab UI integration remain future work.
 
 ## Limits and privacy
 
