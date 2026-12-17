@@ -135,7 +135,16 @@ def test_demo_console_one_shot_with_trace(monkeypatch, capsys, tmp_path, disable
     monkeypatch.setattr(chat, "_target", checked_target)
     assert (
         chat.main(
-            ["--demo", "--write", "--trace", "--engine", "60", "--command", "Set momentum to five."]
+            [
+                "--demo",
+                "--write",
+                "--trace",
+                "-no-fast-controls",
+                "--engine",
+                "60",
+                "--command",
+                "Set momentum to five.",
+            ]
             + (["-no-control-context"] if disable_context else [])
         )
         == 0

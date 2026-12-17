@@ -432,7 +432,7 @@ def create_server(
             direction: Literal["forward", "reverse"],
             scope: Literal["engine", "train"] = "engine",
         ) -> dict[str, Any]:
-            """Set direction on an engine or train whose reported speed is zero."""
+            """Set native direction on an engine/train; the native command handles stopping."""
             return await submit(scope, tmcc_id, direction)
 
         @control

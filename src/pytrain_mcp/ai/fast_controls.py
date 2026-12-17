@@ -3,6 +3,7 @@
 import json
 import re
 
+from .fast_driving import driving_intent
 from .fast_sounds_lights import sound_lighting_intent
 from .models import AIError, CommandContext, ModelTurn, ToolCall
 
@@ -70,7 +71,7 @@ def local_control(command: str, context: CommandContext | None):
     text = " ".join(command.casefold().strip().split()).rstrip(".!?")
     text = re.sub(r"^please ", "", text)
     text = re.sub(r",? please$", "", text)
-    if intent := sound_lighting_intent(text):
+    if intent := (sound_lighting_intent(text) or driving_intent(text)):
         tool, args, label, owner = intent
         references = {"her", "his", "its", "him", "it"}
         if context is not None:
@@ -189,6 +190,10 @@ def _target_resolution(target):
         "last",
         "those",
         "speed",
+        "direction",
+        "momentum",
+        "brake",
+        "brakes",
         "silently",
         "immediate",
         "immediately",
@@ -201,6 +206,12 @@ def _target_resolution(target):
     if prefix:
         scope = "train" if prefix.group(1) == "train" else "engine"
         target = prefix.group(2)
+    suffix = re.fullmatch(r"(.+?) (engine|locomotive|train)", target)
+    if suffix:
+        suffix_scope = "train" if suffix.group(2) == "train" else "engine"
+        if prefix and scope != suffix_scope:
+            return None
+        scope, target = suffix_scope, suffix.group(1)
     if target in {"engine", "locomotive", "train"}:
         return None
     exact = re.fullmatch(r"(?:tmcc(?: id)? )?([0-9]{1,4})", target)

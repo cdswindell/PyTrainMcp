@@ -301,7 +301,16 @@ async def _run(args, *, source_launcher=None):
             print(
                 "Voice sends explicitly recorded utterances to OpenAI for transcription. "
                 "Audio stays in memory locally; provider data policies apply. "
-                "Press Enter to start/stop recording. Live controls still require approval."
+                "Press Enter to start/stop recording. "
+                + (
+                    "Demo controls are simulated."
+                    if options.demo
+                    else "Live controls are disabled (read-only)."
+                    if not options.write
+                    else "Every live control requires confirmation."
+                    if options.confirm_all
+                    else "Speed increases and unknown positive speed changes require confirmation."
+                )
             )
             return await chat._console(
                 options, interpreter, set_echo=set_echo, read_command=source.read, on_timing=timing

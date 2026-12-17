@@ -67,8 +67,6 @@ def test_real_encoding_protocol_limits_and_named_speeds():
         assert req.as_bytes != build_request("engine", 4, "speed", normal, snapshot).as_bytes
         for action, data, change in (
             ("speed", ceiling + 1, {}),
-            ("forward", 0, {"speed": 5}),
-            ("reverse", 0, {"speed": None}),
             ("railroad_normal", 0, {"speed_limit": normal - 1}),
             ("speed", True, {}),
             ("bogus", 0, {}),

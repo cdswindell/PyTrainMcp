@@ -368,3 +368,29 @@ def test_voice_startup_uses_shared_demo_console_and_closes_providers(monkeypatch
     source.read.assert_awaited_once()
     transcriber.aclose.assert_awaited_once()
     language.aclose.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "options,expected",
+    [
+        (["-demo"], "Demo controls are simulated."),
+        ([], "Live controls are disabled (read-only)."),
+        (["-confirm-all"], "Live controls are disabled (read-only)."),
+        (["-write"], "Speed increases and unknown positive speed changes require confirmation."),
+        (["-write", "-confirm-all"], "Every live control requires confirmation."),
+    ],
+)
+def test_voice_banner_matches_actual_confirmation_policy(monkeypatch, capsys, options, expected):
+    transcriber = Mock(check_model=AsyncMock(), aclose=AsyncMock())
+    monkeypatch.setattr(voice, "OpenAITranscriber", lambda **kwargs: transcriber)
+    monkeypatch.setattr(voice, "SoundDeviceRecorder", Mock())
+    monkeypatch.setattr(voice, "VoiceInput", Mock())
+    monkeypatch.setattr(chat, "_console", AsyncMock(return_value=0))
+
+    async def run(args, *, console, **kwargs):
+        return await console(args, object(), set_echo=None)
+
+    monkeypatch.setattr(chat, "_run", run)
+    args = chat._parse_args(options, configure_parser=voice._voice_options)
+    assert asyncio.run(voice._run(args)) == 0
+    assert expected in capsys.readouterr().out

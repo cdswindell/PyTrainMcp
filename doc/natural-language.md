@@ -319,6 +319,14 @@ basic blasts use a native timing repeat; crossing and lighting retain their
 protocol requirements. Only explicitly supported lighting nouns and catalog
 variants are mapped. See [sound and lighting forms](voice.md#horn-whistle-and-lighting-fast-controls).
 
+Absolute direction, native momentum presets/numeric levels and explicit train
+brake levels also use local planning. Examples: `put her in reverse`, `set Biden's
+momentum to high`, `set train brake to 3` and `release the brakes`. Direction sends
+the native command without a speed-zero prerequisite or extra stop/speed command.
+Momentum and brake range/protocol restrictions still apply. Generic target
+labels such as the trailing `engine` in `my Biden engine` are normalized before
+roster resolution. See [driving forms](voice.md#direction-momentum-and-train-brake-fast-controls).
+
 ## Startup and shutdown dialogue
 
 "Start up silently" and "shut her down silently" request the native immediate

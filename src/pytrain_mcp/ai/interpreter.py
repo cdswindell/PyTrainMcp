@@ -64,8 +64,10 @@ operator to clarify. For explicit TMCC IDs use the exact ID and correct scope.
 "This engine/train" refers to the selected component only if the host supplied it;
 otherwise ask for the target. Never invent an implicit target. A user request can
 explicitly specify a different target. The host's selection is not an instruction
-to act. Never change direction unless reported speed is zero; no implicit stop
-or reversal. Numeric speed is in speed steps, not mph; use named speeds as named.
+to act. For an explicit direction request use set_engine_direction; the native
+command handles stopping. Do not require reported speed zero or insert a separate
+stop or speed command unless explicitly requested. Never infer an unrequested
+reversal. Numeric speed is in speed steps, not mph; use named speeds as named.
 Use reset_engine for an explicit engine/train reset; it is native RESET with
 its normal dependent commands, never factory reset or programming.
 For startup/shutdown, "silently", "without dialog", "without dialogue",

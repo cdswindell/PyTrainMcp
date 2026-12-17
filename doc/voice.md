@@ -197,7 +197,7 @@ using `-voice-timings`. No real-layout latency target has been established yet.
 | Roster/state questions and follow-up filtering | Model and read tools |
 | Relative speed such as "a little faster" | Model; normal speed approval still applies |
 | Quilling/alternate horn variants, custom sound duration, special lighting patterns | Model and existing control tools |
-| Direction, momentum/brakes, couplers/effects | Model and existing control tools |
+| Relative direction, momentum/brake adjustments and couplers/effects | Model and existing control tools |
 | Switches, routes and accessories | Model and existing control tools |
 | Multiple actions, conditions or delayed execution | Model, subject to existing tool limits and availability |
 | Unclear/ambiguous named target in a recognized local command | Clarify; no write or model retry |
@@ -205,7 +205,7 @@ using `-voice-timings`. No real-layout latency target has been established yet.
 The fast path does not add tool capabilities, aliases, fuzzy names, scheduling,
 background automation or execution of partial transcripts. Broadcast/programming
 tools remain outside the interpreter's current control allowlist.
-Direction, momentum/brakes and couplers are possible future local additions.
+Relative driving adjustments and couplers are possible future local additions.
 Streaming transcription and Deck input handling address separate parts of voice
 latency.
 
@@ -247,3 +247,41 @@ unsupported protocols are rejected without substituting a different command.
 Default live policy skips prompts for these controls; `-confirm-all` still asks.
 Transcription still uses OpenAI, but supported interpretation and acknowledgment
 make zero model requests.
+
+## Direction, momentum and train-brake fast controls
+
+| Selected-target example | Named-target example | Native operation |
+|---|---|---|
+| `Set direction to reverse` / `put her in reverse` | `Reverse my Biden engine` | Set absolute direction |
+| `Forward` | `Set Biden's direction to forward` | Set absolute direction |
+| `Set momentum to high` | `Set Biden's momentum to high` | Native momentum preset |
+| `Set momentum to six` | `Set momentum on Biden to 6` | Numeric momentum 0–7 |
+| `Set momentum to off` | `Set my Amtrak switcher's momentum to off` | Numeric momentum zero |
+| `Set train brake to 3` | `Set Biden's train brake to 3` | Train brake level 0–7 |
+| `Release the brakes` | `Release my Amtrak switcher's brakes` | Train brake zero |
+| `Apply full train brake` | `Set Biden's train brake to full` | Train brake seven |
+
+`Backward`/`backwards` are aliases for absolute reverse. A direction request
+sends one native direction command, relying on its stopping behavior. The console
+does not require a reported speed of zero, add a stop, or set speed. The former
+speed-zero restriction was removed from both the dispatcher and model guidance.
+A queued direction receipt does not confirm physical execution or stopping.
+
+Momentum low/medium/high use the protocol's native presets. Numeric 0–7 and
+momentum off require Legacy. Train braking uses explicit levels 0–7 and requires
+Legacy; `release`/`off` means zero, `full` means seven. Spoken zero through seven
+are accepted. The fast path does not guess a level for `apply brakes`, perform
+relative changes, or infer that `go forward` requests only a direction change.
+Unsupported phrases defer in full to the model. Schema and protocol checks remain
+in place; no alternate command is substituted on failure.
+
+These commands use the same selected/named engine/train binding, fresh identity
+checks, write permission and approval policy. They do not prompt by default;
+`-confirm-all` still requires approval. Compound/conditional commands never run a
+local prefix.
+
+Generic component labels at the start or end of a named target are normalized:
+`Fire up my Biden engine` resolves `Biden` in engine scope, and `my Amtrak switcher
+locomotive` resolves `Amtrak switcher`. Names are still checked against the fresh
+roster; no fuzzy name or equipment-type guesses are added. Conflicting labels
+such as `train Biden engine` defer for interpretation rather than guessing scope.

@@ -125,8 +125,6 @@ def build_request(
             action = "speed"
         if action == "speed":
             data = resolve_speed_steps(snapshot, data)
-        if action in ("forward", "reverse") and snapshot.get("speed") != 0:
-            raise BackendError("Stop the engine before changing direction.")
     elif scope == "switch":
         enum, names = TMCC1SwitchCommandEnum, {"thru": "THRU", "out": "OUT"}
     elif scope == "route":

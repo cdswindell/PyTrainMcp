@@ -24,7 +24,7 @@ _LIGHT_PATTERN = "(?:" + "|".join(re.escape(k) for k in _LIGHTS) + r") lights?"
 _STATE = r"on|off|auto|automatic"
 
 
-def _property(text, pattern):
+def target_property(text, pattern):
     """Extract property and an optional literal owner; preserve the whole slot."""
     for expression in (
         rf"(?P<owner>.+?)(?:'s|’s) (?P<property>{pattern})",
@@ -45,7 +45,7 @@ def sound_lighting_intent(text):
         count = {"once": 1, "twice": 2}.get(repeat, 0) or int(repeat.split()[0])
     sound = re.fullmatch(r"(?:(?:blow|sound|honk|toot) )?(.+)", body)
     if sound:
-        prop = _property(sound.group(1), r"(?:(?:grade )?crossing )?(?:horn|whistle)")
+        prop = target_property(sound.group(1), r"(?:(?:grade )?crossing )?(?:horn|whistle)")
         if prop:
             name, owner = prop
             crossing = "crossing" in name
@@ -64,7 +64,7 @@ def sound_lighting_intent(text):
         light, state = match.groups()
     elif match := re.fullmatch(r"toggle (.+)", text):
         light, state = match.group(1), "toggle"
-    if light is None or not (prop := _property(light, _LIGHT_PATTERN)):
+    if light is None or not (prop := target_property(light, _LIGHT_PATTERN)):
         return None
     name, owner = prop
     kind = re.sub(r" lights?$", "", name)

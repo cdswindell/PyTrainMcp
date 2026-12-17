@@ -323,3 +323,19 @@ Crossing sequences reject repetition locally. Lighting words map to semantic
 catalog IDs only when the requested variant is present; protocol enforcement
 stays in the backend. No general headlight, toggle, flash or pulse behavior is
 invented for unsupported catalog entries. Unknown/compound phrases defer in full.
+
+
+`ai.fast_driving` shares literal property-owner extraction with sound/lighting
+parsing and adds absolute direction, native momentum presets/numeric levels and
+explicit train brake levels. Relative, conditional, compound and underspecified
+brake requests defer intact. Reserved property words cannot become speed-command
+name slots when a driving level is invalid. Generic leading/trailing component
+labels are normalized with scope-conflict detection before name resolution.
+
+Native direction commands provide their own stopping behavior. The former
+reported-speed-zero check in `controls.build_request` and the corresponding model
+instruction were removed at the user's direction. The fast planner submits a
+single direction tool call, never a separate implicit stop or throttle change.
+Identity, schema, scope, protocol, write authorization, approval policy and receipt
+handling remain shared with other controls. The voice startup banner now reflects
+read-only, demo, default speed-increase approval, or confirm-all mode accurately.

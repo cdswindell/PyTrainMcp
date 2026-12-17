@@ -265,6 +265,10 @@ see [supported forms and latency diagnostics](doc/voice.md#faster-selected-targe
 Horn/whistle and explicit lighting commands also use the fast path, including
 `Blow Biden's horn` and `Turn the cab lights on`. See the
 [sound and lighting examples](doc/voice.md#horn-whistle-and-lighting-fast-controls).
+Absolute direction, momentum and explicit train braking also use local parsing:
+`Put her in reverse`, `Set momentum to high`, and `Release the brakes`. Direction
+relies on native stopping behavior and does not require a prior speed-zero report.
+See [driving examples](doc/voice.md#direction-momentum-and-train-brake-fast-controls).
 
 `-write` enables controls. Only speed increases, or positive speed changes that
 cannot be classified, prompt in interactive sessions. Other available controls,
