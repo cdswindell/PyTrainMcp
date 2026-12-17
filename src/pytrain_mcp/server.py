@@ -507,8 +507,9 @@ def create_server(
         ) -> dict[str, Any]:
             """Start an engine/train by exact TMCC ID using PyTrain startup commands.
 
-            For "start up silently" / "without dialogue", use immediate
-            (START_UP_IMMEDIATE), not sound-off: engine sounds remain enabled.
+            For "silently", "without dialog", "without dialogue", "without announcements",
+            "immediate", or "immediately", use sequence="immediate"
+            (START_UP_IMMEDIATE), without a separate sound-off command.
             Delayed (START_UP_DELAYED) includes startup dialogue and requires Legacy.
             Auto selects Legacy delayed or TMCC/CAB-1 immediate.
             Does not set speed or confirm physical startup.
@@ -523,8 +524,9 @@ def create_server(
         ) -> dict[str, Any]:
             """Shut down an engine/train by exact TMCC ID.
 
-            For "shut down silently" / "without dialogue", use immediate
-            (SHUT_DOWN_IMMEDIATE), not sound-off: engine sounds are not muted.
+            For "silently", "without dialog", "without dialogue", "without announcements",
+            "immediate", or "immediately", use sequence="immediate"
+            (SHUT_DOWN_IMMEDIATE), without a separate sound-off command.
             Delayed (SHUT_DOWN_DELAYED) includes shutdown dialogue and requires Legacy.
             Auto selects Legacy delayed or TMCC/CAB-1 immediate.
             """

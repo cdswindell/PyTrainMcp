@@ -305,7 +305,9 @@ remain independent of the AI service.
 "Start up silently" and "shut her down silently" request the native immediate
 sequence: `START_UP_IMMEDIATE` or `SHUT_DOWN_IMMEDIATE`. Here "silently" means
 without startup/shutdown dialogue, not muting engine sounds. No extra sound-off
-command is needed. "Without dialogue" and "without announcements" mean the same.
+command is needed. "Silently", "without dialog", "without dialogue",
+"without announcements", "immediate", and "immediately" all select this same
+immediate sequence for either startup or shutdown.
 Explicit requests for dialogue select the delayed sequence (`START_UP_DELAYED`
 or `SHUT_DOWN_DELAYED`, Legacy only). Unqualified requests retain `auto`, which
 chooses delayed for Legacy and immediate for TMCC/CAB-1. An explicit request to

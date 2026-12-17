@@ -309,13 +309,24 @@ def test_amtrak_switcher_startup_resolves_metadata_before_approval(approve):
 
 
 @pytest.mark.parametrize(
-    "tool,phrase,action",
+    "tool,verb,action",
     [
-        ("start_engine", "Start up silently", "startup_immediate"),
-        ("shutdown_engine", "Shut her down silently", "shutdown_immediate"),
+        ("start_engine", "Start up", "startup_immediate"),
+        ("shutdown_engine", "Shut her down", "shutdown_immediate"),
     ],
 )
-def test_silent_lifecycle_guidance_and_single_native_dispatch(tool, phrase, action):
+@pytest.mark.parametrize(
+    "modifier",
+    [
+        "silently",
+        "without dialog",
+        "without dialogue",
+        "without announcements",
+        "immediate",
+        "immediately",
+    ],
+)
+def test_silent_lifecycle_guidance_and_single_native_dispatch(tool, verb, action, modifier):
     provider = ScriptedProvider(
         ModelTurn(calls=(call(tool, {"tmcc_id": 60, "sequence": "immediate"}),)),
         ModelTurn("Command queued."),
@@ -323,7 +334,7 @@ def test_silent_lifecycle_guidance_and_single_native_dispatch(tool, phrase, acti
     result, backend = asyncio.run(
         run(
             provider,
-            phrase,
+            f"{verb} {modifier}",
             write=True,
             approve=AsyncMock(return_value=True),
             context=CommandContext("engine", 60),
@@ -331,10 +342,10 @@ def test_silent_lifecycle_guidance_and_single_native_dispatch(tool, phrase, acti
     )
     assert result.status == "completed"
     instructions, _, tools = provider.requests[0]
-    assert '"silently"' in instructions
+    assert f'"{modifier}"' in instructions
     assert "Do not send sound-off or sound-on commands" in instructions
     description = next(t.description for t in tools if t.name == tool)
-    assert "without dialogue" in description
+    assert f'"{modifier}"' in description
     assert "IMMEDIATE" in description
     assert "DELAYED" in description
     assert [event["action"] for event in backend.events] == [action]
