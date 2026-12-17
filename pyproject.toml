@@ -29,7 +29,7 @@ dependencies = [
 
 [project.optional-dependencies]
 openai = ["openai>=2,<3", "python-dotenv>=1,<2"]
-native = ["pytrain-ogr>=2.17.14,<3"]
+native = ["pytrain-ogr>=2.17.16,<4"]
 voice = ["openai>=2,<3", "python-dotenv>=1,<2", "sounddevice>=0.5,<1"]
 dev = [
     "python-dotenv>=1,<2",
