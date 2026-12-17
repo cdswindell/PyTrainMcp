@@ -117,8 +117,11 @@ The source `requirements-voice.txt` intentionally installs standard `pytrain-ogr
 for this Mac setup. Deck packaging must choose one appropriate PyTrain build;
 do not layer the standard distribution onto an existing nogpio/Deck environment.
 Actual Deck microphone routing, hold-to-talk controls and packaging still need
-Deck testing. PyCab embedding/Flatpak microphone permissions are a separate
-stage; use only one compatible PyTrain distribution per environment.
+Deck testing. The [shared session controller](session-controller.md) and public
+PyCab selection bridge are available. The optional voice UI and Flatpak changes
+are the [next integration stage](steam-deck-integration.md); use only one
+compatible PyTrain distribution per environment. On the Deck this optional
+feature will require its designated `.env` key and provide no typed-command UI.
 
 ## Offline tests
 

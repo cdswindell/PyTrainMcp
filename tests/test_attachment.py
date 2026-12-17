@@ -183,7 +183,7 @@ def test_in_memory_mcp_uses_same_runtime(host, monkeypatch, write):
         server = create_attached_server(host.runtime, write=write)
         async with Client(server) as client:
             tools = {tool.name for tool in (await client.list_tools()).tools}
-            assert len(tools) == (39 if write else 15)
+            assert len(tools) == (40 if write else 16)
             assert ("emergency_stop_engine" in tools) == write
             assert ("stop_all_engines" in tools) == write
             state = await client.call_tool("get_engine_state", {"tmcc_id": 60})
@@ -263,3 +263,45 @@ def test_attached_runtime_diagnostic_echo_stays_owned_by_host(host):
                 await backend.set_command_echo(True)
 
     asyncio.run(check())
+
+
+def test_attached_controller_shares_speed_policy_without_a_second_runtime(host, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from test_interpreter import ScriptedProvider
+
+    from pytrain_mcp.ai import CommandContext, CommandInterpreter
+    from pytrain_mcp.ai.approval import ControlApprovalPolicy
+    from pytrain_mcp.services import MCPServices
+    from pytrain_mcp.session import SessionController
+
+    request = Mock(spec=["data", "send"], data=6)
+    monkeypatch.setattr(controls, "build_request", Mock(return_value=request))
+
+    async def exercise():
+        async with Client(create_attached_server(host.runtime, write=True)) as client:
+            services = MCPServices(client)
+            reader = AsyncMock(return_value=False)
+            policy = ControlApprovalPolicy(
+                preview_speed=services.preview_speed, request_approval=reader
+            )
+            interpreter = CommandInterpreter(
+                client,
+                ScriptedProvider(),
+                write=True,
+                fast_controls=True,
+                approve=policy,
+                remember_control_target=True,
+            )
+            session = SessionController(interpreter, selection=CommandContext("engine", 60))
+            assert (await session.submit("set speed to 6")).result.status == "completed"
+            reader.assert_not_called()
+            assert (await session.submit("set speed to 14")).result.status == "blocked"
+            reader.assert_awaited_once()
+            request.send.assert_called_once()
+            names = {tool.name for tool in (await client.list_tools()).tools}
+            assert "preview_engine_speed" in names and "set_command_echo" not in names
+            await session.close()
+            assert not (await client.call_tool("list_engines", {})).is_error
+
+    asyncio.run(exercise())

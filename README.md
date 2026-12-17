@@ -112,9 +112,9 @@ Use `--startup-timeout 60` if initial synchronization takes longer than the
 default 30 seconds. A standalone MCP subprocess owns one native runtime; do not
 try to reconnect repeatedly in the same process.
 
-On a Steam Deck or in another host with PyTrain already installed, use the
-checkout requirements or install the built `pytrain-mcp` package without the
-`native` extra. Do not install multiple PyTrain
+On a Steam Deck or in another host with PyTrain already installed, install the
+built `pytrain-mcp` package without the `native` extra (use `[voice]` for voice
+dependencies). Source checkout requirements target the Mac development setup. Do not install multiple PyTrain
 distributions (e.g. `pytrain-ogr`, `pytrain-ogr-nogpio`, `pytrain-ogr-deck`)
 into a single environment; they provide the same Python package.
 
@@ -163,7 +163,11 @@ for embedding. This is an in-process API, not a way to share Python objects
 with a different process or remote machine; those clients still use `--server`.
 Create a new attachment/server for a new session; the old backend is single-use.
 See [Architecture](doc/architecture.md#embedding-in-a-host-application) for
-lifecycle and timing details. **No changes to PyCab have been made.**
+lifecycle and timing details. The [shared session controller](doc/session-controller.md)
+serves both terminal consoles and future GUI adapters. See the
+[PyCab/Steam Deck integration plan](doc/steam-deck-integration.md) for selection
+synchronization, the optional `.env` gate and Flatpak bundling. **No changes to
+PyCab or its Flatpak manifest have been made in this milestone.**
 
 ## Voice console (Phase 2, first milestone)
 
@@ -427,6 +431,8 @@ matrix tests the installed package without optional native dependencies.
 For a full native test run in your existing environment, install PyTrain if
 needed and run `PYTHONPATH=src PYTRAIN_MCP_REQUIRE_NATIVE_TESTS=1 PYTRAIN_MCP_REQUIRE_OPENAI_TESTS=1 python -m pytest`.
 
+* [Shared session controller](doc/session-controller.md)
+* [PyCab / Steam Deck integration](doc/steam-deck-integration.md)
 * [Architecture](doc/architecture.md)
 * [Roadmap](doc/roadmap.md)
 

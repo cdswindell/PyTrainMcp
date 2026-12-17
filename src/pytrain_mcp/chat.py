@@ -6,21 +6,27 @@ import argparse
 import asyncio
 import json
 import os
-import re
 import sys
-import time
 from pathlib import Path
 
 from mcp import Client, StdioServerParameters
 
 from .__main__ import _timeout
 from .ai import AIError, CommandContext, CommandInterpreter
-from .ai.approval import SPEED_TOOLS, requires_confirmation
+from .ai.approval import ControlApprovalPolicy
 from .ai.models import ToolInvocation
 from .ai.providers.openai import DEFAULT_MODEL, OpenAIProvider
 from .demo import DemoBackend
 from .server import create_server
+from .services import MCPServices
+from .session import SESSION_HELP as _HELP
+from .session import SessionController, echo_request, parse_selection, selection_request
 from .startup import add_connection_options, finalize_connection_options
+
+# Compatibility aliases; parsing is owned by the shared session module.
+_echo_request = echo_request
+_selection = parse_selection
+_selection_request = selection_request
 
 
 def _id(value: str) -> int:
@@ -147,51 +153,31 @@ async def _approve_live(
     if not sys.stdin.isatty():
         print("Live writes require an interactive terminal.", file=sys.stderr)
         return False
-    preview = None
-    if not confirm_all and invocation.name in SPEED_TOOLS and requires_confirmation(invocation):
-        if preview_speed is not None:
-            try:
-                preview = await preview_speed(invocation)
-            except Exception:
-                pass
-    if not confirm_all and not requires_confirmation(invocation, preview):
-        return True
-    print(
-        "LIVE CONTROL: "
-        + invocation.name
-        + " "
-        + json.dumps(invocation.arguments, ensure_ascii=True, sort_keys=True),
-        file=sys.stderr,
-    )
-    try:
-        prompt = "Submit this command? [y/N] "
-        answer = await read_line(prompt) if read_line else input(prompt)
-        return answer.strip().lower() in {"y", "yes"}
-    except (EOFError, OSError):
-        return False
+
+    async def request_approval(proposed):
+        print(
+            "LIVE CONTROL: "
+            + proposed.name
+            + " "
+            + json.dumps(proposed.arguments, ensure_ascii=True, sort_keys=True),
+            file=sys.stderr,
+        )
+        try:
+            prompt = "Submit this command? [y/N] "
+            answer = await read_line(prompt) if read_line else input(prompt)
+            return answer.strip().lower() in {"y", "yes"}
+        except (EOFError, OSError):
+            return False
+
+    return await ControlApprovalPolicy(
+        confirm_all=confirm_all,
+        preview_speed=preview_speed,
+        request_approval=request_approval,
+    )(invocation)
 
 
 async def _approve_demo(_invocation: ToolInvocation) -> bool:
     return True
-
-
-_HELP = (
-    "Enter a natural-language command or question. /engine ID, /train ID, "
-    "/clear, /echo [on|off], /help or /quit (also quit or q). "
-    "Query follow-ups use recent history; /clear forgets all targets and history."
-)
-
-
-def _selection(text: str) -> CommandContext | None:
-    if text == "/clear":
-        return None
-    parts = text.split()
-    if len(parts) != 2 or parts[0] not in ("/engine", "/train"):
-        raise ValueError("Use /engine ID, /train ID or /clear.")
-    try:
-        return CommandContext(parts[0][1:], _id(parts[1]))
-    except argparse.ArgumentTypeError as exc:
-        raise ValueError(str(exc)) from None
 
 
 def _print_result(result, trace):
@@ -209,61 +195,12 @@ def _print_result(result, trace):
         print(f"Command status: {result.status}", file=sys.stderr)
 
 
-def _echo_request(text: str) -> bool | None:
-    """Recognize complete local diagnostic requests, never partial AI commands."""
-    text = " ".join(text.casefold().split()).rstrip(".!?")
-    text = re.sub(r"^please\s+", "", text)
-    if text in {"/noecho", "/echooff"}:
-        return False
-    if text.startswith("/echo"):
-        text = text[1:]
-    feature = r"(?:pytrain )?(?:command )?echo(?:ing)?"
-    if re.fullmatch(feature, text):
-        return True
-    for enabled, state, verbs in (
-        (True, "on", "enable|start|turn on"),
-        (False, "off", "disable|stop|turn off"),
-    ):
-        if any(
-            re.fullmatch(pattern, text)
-            for pattern in (
-                rf"{feature} {state}",
-                rf"(?:{verbs}) (?:the )?{feature}",
-                rf"turn (?:the )?{feature} {state}",
-            )
-        ):
-            return enabled
-    return None
-
-
 async def _set_command_echo(client, enabled: bool) -> bool:
-    result = await client.call_tool("set_command_echo", {"enabled": enabled})
-    if result.is_error or not isinstance(result.structured_content, dict):
-        raise AIError("Could not change command echo. Check or restart the native MCP connection.")
-    actual = result.structured_content.get("enabled")
-    if actual is not enabled:
-        raise AIError("PyTrain did not confirm the requested command echo setting.")
-    return actual
-
-
-def _selection_request(command):
-    match = re.fullmatch(
-        r"\s*(?:please\s+)?(?:select|choose|focus on)\s+(.+?)[.!?]*\s*", command, re.IGNORECASE
-    )
-    if not match:
-        return None
-    target = re.sub(r"^(?:the|my)\s+", "", match.group(1), flags=re.IGNORECASE).strip()
-    exact = re.fullmatch(r"(engine|train)\s+(?:TMCC(?: ID)?\s+)?#?(\d+)", target, re.IGNORECASE)
-    if exact:
-        return {"scope": exact.group(1).casefold(), "tmcc_id": int(exact.group(2))}
-    scope = "train" if target.casefold().startswith("train ") else "engine"
-    if scope == "train":
-        target = target[6:].strip()
-    return {"query": target, "scope": scope}
+    return await MCPServices(client).set_echo(enabled)
 
 
 async def _console(args, interpreter, *, set_echo=None, read_command=None, on_timing=None):
-    context = (
+    initial = (
         CommandContext("engine", args.engine)
         if args.engine is not None
         else CommandContext("train", args.train)
@@ -271,115 +208,54 @@ async def _console(args, interpreter, *, set_echo=None, read_command=None, on_ti
         else None
     )
 
-    async def process(command):
-        nonlocal context
-        selection = _selection_request(command)
-        if selection is not None:
-            try:
-                context = await interpreter.resolve_selection(**selection)
-            except (AIError, ValueError) as exc:
-                context = None
-                interpreter.clear_reference()
-                print(str(exc), file=sys.stderr)
-                return 1
-            print(f"Selected {context.scope} {context.tmcc_id}.")
-            return 0
-        echo = _echo_request(command)
-        echo_slash = command.strip().casefold().partition(" ")[0] in {
-            "/echo",
-            "/echooff",
-            "/noecho",
-        }
-        if echo is not None or echo_slash:
-            if echo is None:
-                print("Use /echo [on|off].", file=sys.stderr)
-                return 1
-            if args.demo:
-                print(
-                    "PyTrain command echo is unavailable in demo mode; use -trace.", file=sys.stderr
+    def report(event):
+        if event.kind == "timing" and on_timing is not None:
+            on_timing(event.phase, event.seconds)
+
+    controller = SessionController(
+        interpreter,
+        selection=initial,
+        demo=args.demo,
+        echo=args.echo,
+        set_echo=set_echo,
+        on_event=report,
+    )
+
+    async def process(command, *, navigation=True):
+        response = await controller.submit(command, navigation=navigation)
+        args.echo = controller.state.echo
+        if response.kind == "result":
+            result = response.result
+            if on_timing is not None:
+                path = (
+                    "local"
+                    if result.local_control
+                    else "model"
+                    if result.model_requests
+                    else "preflight"
                 )
-                return 1
-            if set_echo is None:
-                print("Command echo is unavailable in this console connection.", file=sys.stderr)
-                return 1
-            try:
-                actual = await set_echo(echo)
-                if actual is not echo:
-                    raise AIError("PyTrain did not confirm the command echo setting.")
-            except Exception:
                 print(
-                    "Could not change command echo. Check or restart the native MCP connection.",
+                    f"Voice control | {path} path | model requests: {result.model_requests}",
                     file=sys.stderr,
                 )
-                return 1
-            args.echo = actual
-            print(f"PyTrain command echo {'enabled' if actual else 'disabled'}.")
-            return 0
-        started = time.perf_counter()
-        try:
-            result = await interpreter.execute(command, context=context)
-        except ValueError as exc:
-            print(str(exc), file=sys.stderr)
-            return 1
-        finally:
-            if on_timing is not None:
-                on_timing(
-                    "interpretation/control including approval", time.perf_counter() - started
-                )
-        if on_timing is not None:
-            for phase, seconds in result.timings:
-                on_timing(phase, seconds)
-            path = (
-                "local"
-                if result.local_control
-                else "model"
-                if result.model_requests
-                else "preflight"
-            )
-            print(
-                f"Voice control | {path} path | model requests: {result.model_requests}",
-                file=sys.stderr,
-            )
-        _print_result(result, args.trace)
-        return 0 if result.status == "completed" else 1
+            _print_result(result, args.trace)
+        elif response.text:
+            print(response.text, file=sys.stderr if response.error else sys.stdout)
+        return response
 
     if args.command is not None:
-        return await process(args.command)
-
+        return (await process(args.command, navigation=False)).exit_code
     print(_HELP)
     while True:
         try:
-            last = interpreter.last_control_target
-            label = (
-                f"last {last.scope} {last.tmcc_id}"
-                if last
-                else f"{context.scope} {context.tmcc_id}"
-                if context
-                else "no selection"
-            )
-            prompt = f"PyTrain [{label}]> "
+            prompt = f"PyTrain [{controller.state.target_label}]> "
             text = (await read_command(prompt) if read_command else input(prompt)).strip()
         except EOFError:
             return 0
         if not text:
             continue
-        if text.casefold() in {"/quit", "quit", "q"}:
+        if (await process(text)).kind == "quit":
             return 0
-        if text == "/help":
-            print(_HELP)
-        elif text.casefold().split()[0] in {"/echo", "/echooff", "/noecho"}:
-            await process(text)
-        elif text.startswith("/"):
-            try:
-                context = _selection(text)
-                if text == "/clear":
-                    interpreter.clear_context()
-                else:
-                    interpreter.clear_reference()
-            except ValueError as exc:
-                print(str(exc), file=sys.stderr)
-        else:
-            await process(text)
 
 
 async def _run(args, *, source_launcher: Path | None = None, console=None, approval_reader=None):
@@ -395,27 +271,14 @@ async def _run(args, *, source_launcher: Path | None = None, console=None, appro
             _target(args, source_launcher=source_launcher),
             read_timeout_seconds=max(args.startup_timeout + 10, 35),
         ) as client:
-
-            async def preview_speed(invocation):
-                args = invocation.arguments
-                result = await client.call_tool(
-                    "preview_engine_speed",
-                    {
-                        "scope": args.get("scope", "engine"),
-                        "tmcc_id": args["tmcc_id"],
-                        "speed": args["speed"],
-                    },
-                )
-                if result.is_error or not isinstance(result.structured_content, dict):
-                    return None
-                return result.structured_content
+            services = MCPServices(client)
 
             async def approve(invocation):
                 return await _approve_live(
                     invocation,
                     read_line=approval_reader,
                     confirm_all=args.confirm_all,
-                    preview_speed=preview_speed,
+                    preview_speed=services.preview_speed,
                 )
 
             interpreter = CommandInterpreter(
@@ -432,7 +295,7 @@ async def _run(args, *, source_launcher: Path | None = None, console=None, appro
             )
 
             async def set_echo(enabled):
-                return await _set_command_echo(client, enabled)
+                return await services.set_echo(enabled)
 
             return await (console or _console)(args, interpreter, set_echo=set_echo)
     finally:

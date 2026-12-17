@@ -1,0 +1,392 @@
+"""UI-independent command sessions over a host-owned interpreter and MCP client."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import time
+from collections.abc import Awaitable, Callable
+from copy import deepcopy
+from dataclasses import dataclass
+from typing import Literal
+
+from .ai import AIError, CommandContext, CommandInterpreter, InterpretationResult
+
+log = logging.getLogger(__name__)
+
+SESSION_HELP = (
+    "Enter a natural-language command or question. /engine ID, /train ID, "
+    "/clear, /echo [on|off], /help or /quit (also quit or q). "
+    "Query follow-ups use recent history; /clear forgets all targets and history."
+)
+
+
+def parse_selection(text: str) -> CommandContext | None:
+    if text == "/clear":
+        return None
+    parts = text.split()
+    if len(parts) != 2 or parts[0] not in ("/engine", "/train"):
+        raise ValueError("Use /engine ID, /train ID or /clear.")
+    try:
+        address = int(parts[1])
+        if not 1 <= address <= 9999:
+            raise ValueError
+    except ValueError:
+        raise ValueError("TMCC ID must be between 1 and 9999.") from None
+    return CommandContext(parts[0][1:], address)
+
+
+def echo_request(text: str) -> bool | None:
+    """Recognize complete local diagnostic requests, never partial AI commands."""
+    text = " ".join(text.casefold().split()).rstrip(".!?")
+    text = re.sub(r"^please\s+", "", text)
+    if text in {"/noecho", "/echooff"}:
+        return False
+    if text.startswith("/echo"):
+        text = text[1:]
+    feature = r"(?:pytrain )?(?:command )?echo(?:ing)?"
+    if re.fullmatch(feature, text):
+        return True
+    for enabled, state, verbs in (
+        (True, "on", "enable|start|turn on"),
+        (False, "off", "disable|stop|turn off"),
+    ):
+        if any(
+            re.fullmatch(pattern, text)
+            for pattern in (
+                rf"{feature} {state}",
+                rf"(?:{verbs}) (?:the )?{feature}",
+                rf"turn (?:the )?{feature} {state}",
+            )
+        ):
+            return enabled
+    return None
+
+
+def selection_request(command):
+    match = re.fullmatch(
+        r"\s*(?:please\s+)?(?:select|choose|focus on)\s+(.+?)[.!?]*\s*", command, re.IGNORECASE
+    )
+    if not match:
+        return None
+    target = re.sub(r"^(?:the|my)\s+", "", match.group(1), flags=re.IGNORECASE).strip()
+    exact = re.fullmatch(r"(engine|train)\s+(?:TMCC(?: ID)?\s+)?#?(\d+)", target, re.IGNORECASE)
+    if exact:
+        return {"scope": exact.group(1).casefold(), "tmcc_id": int(exact.group(2))}
+    scope = "train" if target.casefold().startswith("train ") else "engine"
+    if scope == "train":
+        target = target[6:].strip()
+    return {"query": target, "scope": scope}
+
+
+@dataclass(frozen=True)
+class SessionState:
+    selection: CommandContext | None
+    last_control_target: CommandContext | None
+    echo: bool
+    phase: Literal["idle", "processing", "closed"]
+    generation: int = 0
+
+    @property
+    def target_label(self) -> str:
+        if self.last_control_target is not None:
+            return f"last {self.last_control_target.scope} {self.last_control_target.tmcc_id}"
+        if self.selection is not None:
+            return f"{self.selection.scope} {self.selection.tmcc_id}"
+        return "no selection"
+
+
+@dataclass(frozen=True)
+class SessionResponse:
+    kind: Literal["result", "selection", "echo", "help", "quit", "error"]
+    text: str = ""
+    error: bool = False
+    result: InterpretationResult | None = None
+
+    @property
+    def exit_code(self) -> int:
+        return 1 if self.error else 0
+
+
+@dataclass(frozen=True)
+class SessionEvent:
+    kind: Literal["state", "selection", "response", "timing", "cancelled"]
+    state: SessionState | None = None
+    response: SessionResponse | None = None
+    origin: str | None = None
+    phase: str | None = None
+    seconds: float | None = None
+
+
+class SessionController:
+    """Own UI session state; borrow an interpreter, providers and runtime.
+
+    All methods run on one asyncio worker loop. UI adapters marshal events to
+    their UI thread. Selection changes cancel active and invalidate queued work;
+    cancellation cannot roll back an already submitted command. This class never
+    reads stdin, prints, opens a microphone, creates a provider or owns PyTrain.
+    """
+
+    def __init__(
+        self,
+        interpreter: CommandInterpreter,
+        *,
+        selection: CommandContext | None = None,
+        demo: bool = False,
+        echo: bool = False,
+        set_echo: Callable[[bool], Awaitable[bool]] | None = None,
+        request_selection: Callable[[CommandContext], Awaitable[CommandContext]] | None = None,
+        on_event: Callable[[SessionEvent], None] | None = None,
+        follow_control_target: bool = False,
+    ):
+        if selection is not None and not isinstance(selection, CommandContext):
+            raise ValueError("Selection must be an engine/train CommandContext.")
+        self.interpreter = interpreter
+        self._selection = selection
+        self.demo, self._echo = demo, echo
+        self._set_echo = set_echo
+        self._request_selection = request_selection
+        self._on_event = on_event
+        self._original_approve = None
+        self._approval_wrapper = None
+        if follow_control_target:
+            if request_selection is None:
+                raise ValueError("Following control targets requires a display-selection handler.")
+            self._original_approve = interpreter.approve
+            self._approval_wrapper = self._approve_focused_target
+            interpreter.approve = self._approval_wrapper
+        self._phase = "idle"
+        self._closed = False
+        self._generation = 0
+        self._changes = 0
+        self._lock = asyncio.Lock()
+        self._active: asyncio.Task | None = None
+        if selection is not None:
+            self.interpreter.clear_reference()
+
+    @property
+    def state(self) -> SessionState:
+        return SessionState(
+            self._selection,
+            self.interpreter.last_control_target,
+            self._echo,
+            self._phase,
+            self._generation,
+        )
+
+    def _emit(self, event: SessionEvent) -> None:
+        if self._on_event is not None:
+            try:
+                self._on_event(deepcopy(event))
+            except Exception as exc:
+                log.warning("Session event observer failed (%s).", type(exc).__name__)
+
+    def _commit_selection(self, context, *, clear_all=False, origin="application"):
+        self._generation += 1
+        self._selection = context
+        if clear_all:
+            self.interpreter.clear_context()
+        else:
+            self.interpreter.clear_reference()
+        self._emit(SessionEvent("selection", state=self.state, origin=origin))
+
+    async def _approve_focused_target(self, invocation):
+        if self._original_approve is None:
+            return False
+        if invocation.arguments.get("scope") in ("engine", "train"):
+            context = CommandContext(invocation.arguments["scope"], invocation.arguments["tmcc_id"])
+            if context != self._selection:
+                try:
+                    await self._requested_selection(context)
+                except (AIError, ValueError) as exc:
+                    self._emit(
+                        SessionEvent("response", response=SessionResponse("error", str(exc), True))
+                    )
+                    return False
+        return await self._original_approve(invocation)
+
+    async def _cancel_active(self):
+        task = self._active
+        if task is None or task.done():
+            return
+        if task is asyncio.current_task():
+            raise RuntimeError(
+                "A session callback must not select or close its own active request."
+            )
+        if not task.cancelling():
+            task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            log.warning("Session cancellation cleanup failed (%s).", type(exc).__name__)
+
+    async def cancel(self):
+        """Invalidate queued work and cooperatively cancel the active request."""
+        self._changes += 1
+        self._generation += 1
+        try:
+            await self._cancel_active()
+            self.interpreter.clear_reference()
+            self._emit(SessionEvent("state", state=self.state))
+        finally:
+            self._changes -= 1
+
+    async def _change_selection(self, context, *, clear_all=False, origin="application"):
+        if self._closed:
+            raise RuntimeError("Session is closed.")
+        if context is not None and not isinstance(context, CommandContext):
+            raise ValueError("Selection must be an engine/train CommandContext.")
+        self._changes += 1
+        self._generation += 1
+        ticket = self._generation
+        try:
+            await self._cancel_active()
+            async with self._lock:
+                if ticket != self._generation or self._closed:
+                    return False
+                self._commit_selection(context, clear_all=clear_all, origin=origin)
+                return True
+        finally:
+            self._changes -= 1
+
+    async def select(self, context: CommandContext | None, *, origin="application") -> bool:
+        """Adopt a host GUI selection; never call the selection-request hook."""
+        return await self._change_selection(context, origin=origin)
+
+    async def clear(self):
+        return await self._change_selection(None, clear_all=True)
+
+    async def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        await self.cancel()
+        self.interpreter.clear_context()
+        if (
+            self._approval_wrapper is not None
+            and self.interpreter.approve is self._approval_wrapper
+        ):
+            self.interpreter.approve = self._original_approve
+        self._phase = "closed"
+        self._emit(SessionEvent("state", state=self.state))
+
+    async def submit(
+        self, command: str, *, navigation: bool = True, expected_generation: int | None = None
+    ) -> SessionResponse:
+        """Process completed text; input adapters retain recording/transcription."""
+        if self._closed:
+            raise RuntimeError("Session is closed.")
+        if expected_generation is not None and type(expected_generation) is not int:
+            raise ValueError("expected_generation must be an integer.")
+        if self._changes or (
+            expected_generation is not None and expected_generation != self._generation
+        ):
+            raise asyncio.CancelledError
+        ticket = self._generation
+        async with self._lock:
+            if ticket != self._generation or self._closed or self._changes:
+                raise asyncio.CancelledError
+            self._phase = "processing"
+            task = self._active = asyncio.create_task(self._handle(command, navigation))
+            self._emit(SessionEvent("state", state=self.state))
+            try:
+                response = await task
+                self._emit(SessionEvent("response", response=response))
+                return response
+            except asyncio.CancelledError:
+                self._emit(SessionEvent("cancelled", state=self.state))
+                raise
+            finally:
+                self._active = None
+                self._phase = "closed" if self._closed else "idle"
+                self._emit(SessionEvent("state", state=self.state))
+
+    async def _requested_selection(self, context):
+        if self._request_selection is not None:
+            try:
+                committed = await self._request_selection(context)
+            except AIError:
+                raise
+            except Exception:
+                raise AIError("Could not change the displayed engine/train selection.") from None
+            if committed != context:
+                raise AIError("The displayed selection did not match the requested engine/train.")
+        self._commit_selection(context, origin="command")
+
+    async def _handle(self, command, navigation):
+        if not isinstance(command, str) or not command.strip() or len(command) > 4000:
+            return SessionResponse("error", "Enter a command of 1–4000 characters.", True)
+        text = command.strip()
+        if navigation and text.casefold() in {"/quit", "quit", "q"}:
+            return SessionResponse("quit")
+        if navigation and text == "/help":
+            return SessionResponse("help", SESSION_HELP)
+        selection = selection_request(command)
+        if selection is not None:
+            try:
+                context = await self.interpreter.resolve_selection(**selection)
+                await self._requested_selection(context)
+            except (AIError, ValueError) as exc:
+                if self._request_selection is None:
+                    self._commit_selection(None, origin="command")
+                else:
+                    self.interpreter.clear_reference()
+                return SessionResponse("error", str(exc), True)
+            return SessionResponse("selection", f"Selected {context.scope} {context.tmcc_id}.")
+        echo = echo_request(command)
+        echo_slash = text.casefold().partition(" ")[0] in {"/echo", "/echooff", "/noecho"}
+        if echo is not None or echo_slash:
+            if echo is None:
+                return SessionResponse("error", "Use /echo [on|off].", True)
+            if self.demo:
+                return SessionResponse(
+                    "error", "PyTrain command echo is unavailable in demo mode; use -trace.", True
+                )
+            if self._set_echo is None:
+                return SessionResponse(
+                    "error", "Command echo is unavailable in this console connection.", True
+                )
+            try:
+                actual = await self._set_echo(echo)
+                if actual is not echo:
+                    raise AIError("PyTrain did not confirm the command echo setting.")
+            except Exception:
+                return SessionResponse(
+                    "error",
+                    "Could not change command echo. Check or restart the native MCP connection.",
+                    True,
+                )
+            self._echo = actual
+            self._emit(SessionEvent("state", state=self.state))
+            return SessionResponse(
+                "echo", f"PyTrain command echo {'enabled' if actual else 'disabled'}."
+            )
+        if navigation and text.startswith("/"):
+            try:
+                context = parse_selection(text)
+                if text == "/clear":
+                    self._commit_selection(None, clear_all=True, origin="command")
+                else:
+                    await self._requested_selection(context)
+            except (AIError, ValueError) as exc:
+                return SessionResponse("error", str(exc), True)
+            return SessionResponse("selection")
+        started = time.perf_counter()
+        try:
+            result = await self.interpreter.execute(command, context=self._selection)
+        except (AIError, ValueError) as exc:
+            return SessionResponse("error", str(exc), True)
+        finally:
+            self._emit(
+                SessionEvent(
+                    "timing",
+                    phase="interpretation/control including approval",
+                    seconds=time.perf_counter() - started,
+                )
+            )
+        for phase, seconds in result.timings:
+            self._emit(SessionEvent("timing", phase=phase, seconds=seconds))
+        return SessionResponse("result", result=result, error=result.status != "completed")

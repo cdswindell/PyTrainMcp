@@ -132,7 +132,9 @@ def create_attached_server(
         async with backend:
             yield None
 
-    return create_server(backend, lifespan=lifespan, write=write)
+    return create_server(
+        backend, lifespan=lifespan, write=write, speed_preview=backend.preview_engine_speed
+    )
 
 
 def create_server(

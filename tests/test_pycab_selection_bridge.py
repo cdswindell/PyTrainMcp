@@ -1,0 +1,281 @@
+"""PyCab selection futures and callbacks cross the worker boundary without Qt."""
+
+import asyncio
+from concurrent.futures import Future
+from dataclasses import dataclass
+from unittest.mock import AsyncMock
+
+import pytest
+from mcp import Client
+from test_interpreter import ScriptedProvider
+
+from pytrain_mcp.ai import CommandContext, CommandInterpreter
+from pytrain_mcp.demo import DemoBackend
+from pytrain_mcp.pycab_selection import PyCabSelectionBridge
+from pytrain_mcp.server import create_server
+from pytrain_mcp.session import SessionController
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    scope: str | None
+    tmcc_id: int | None
+    revision: int
+
+
+class Monitor:
+    def __init__(self):
+        self.current = Snapshot("ENGINE", 60, 0)
+        self.callback = None
+        self.pending = None
+        self.requested = asyncio.Event()
+        self.unsubscribed = 0
+
+    def subscribe(self, callback):
+        self.callback = callback
+
+        def stop():
+            self.unsubscribed += 1
+            self.callback = None
+
+        return stop
+
+    def request_selection(self, scope, address):
+        future = Future()
+        self.pending = (future, scope, address)
+        self.requested.set()
+        return future
+
+    def publish(self, scope, address):
+        self.current = Snapshot(scope, address, self.current.revision + 1)
+        if self.callback:
+            self.callback(self.current)
+
+    def commit(self, error=None):
+        future, scope, address = self.pending
+        if not future.set_running_or_notify_cancel():
+            return
+        if error is not None:
+            future.set_exception(error)
+        else:
+            self.publish(scope, address)
+            future.set_result(self.current)
+
+
+@pytest.mark.parametrize("rejected", [False, True])
+def test_explicit_selection_awaits_gui_commit_without_echo_cancellation(rejected):
+    async def exercise():
+        monitor = Monitor()
+        bridge = PyCabSelectionBridge(monitor)
+        backend = DemoBackend()
+        changed = asyncio.Event()
+
+        def observe(event):
+            if event.kind == "selection" and event.state.selection == CommandContext("train", 1):
+                changed.set()
+
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            interpreter = CommandInterpreter(
+                client,
+                ScriptedProvider(),
+                write=True,
+                fast_controls=True,
+                remember_control_target=True,
+                approve=AsyncMock(return_value=True),
+            )
+            session = SessionController(
+                interpreter, request_selection=bridge.request_selection, on_event=observe
+            )
+            await bridge.attach(session)
+            assert session.state.selection == CommandContext("engine", 60)
+            task = asyncio.create_task(session.submit("select engine 737"))
+            await asyncio.wait_for(monitor.requested.wait(), 2)
+            assert session.state.selection == CommandContext("engine", 60)
+            error = RuntimeError("private unsaved draft") if rejected else None
+            await asyncio.to_thread(monitor.commit, error)
+            reply = await asyncio.wait_for(task, 2)
+            assert reply.error is rejected and "private" not in reply.text
+            expected = 60 if rejected else 737
+            assert session.state.selection == CommandContext("engine", expected)
+            assert not backend.events
+            # External GUI selection callbacks never call request_selection again.
+            await asyncio.to_thread(monitor.publish, "TRAIN", 1)
+            await asyncio.wait_for(changed.wait(), 2)
+            assert session.state.selection == CommandContext("train", 1)
+            assert monitor.pending[1:] == ("ENGINE", 737)
+            await bridge.close()
+            await session.close()
+            assert monitor.unsubscribed == 1
+
+    asyncio.run(exercise())
+
+
+def test_gui_changes_cancel_approval_and_reject_old_audio_generation():
+    async def exercise():
+        monitor = Monitor()
+        bridge = PyCabSelectionBridge(monitor)
+        entered = asyncio.Event()
+        changed = asyncio.Event()
+
+        async def approve(_):
+            entered.set()
+            await asyncio.Event().wait()
+
+        def observe(event):
+            if event.kind == "selection" and event.state.selection is None:
+                changed.set()
+
+        backend = DemoBackend()
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            interpreter = CommandInterpreter(
+                client,
+                ScriptedProvider(),
+                write=True,
+                fast_controls=True,
+                approve=approve,
+                remember_control_target=True,
+            )
+            session = SessionController(
+                interpreter, request_selection=bridge.request_selection, on_event=observe
+            )
+            await bridge.attach(session)
+            old = session.state.generation
+            active = asyncio.create_task(session.submit("Reset"))
+            await asyncio.wait_for(entered.wait(), 2)
+            await asyncio.to_thread(monitor.publish, "SWITCH", 1)
+            await asyncio.wait_for(changed.wait(), 2)
+            with pytest.raises(asyncio.CancelledError):
+                await active
+            with pytest.raises(asyncio.CancelledError):
+                await session.submit("Reset", expected_generation=old)
+            assert not backend.events
+            await bridge.close()
+            await session.close()
+
+    asyncio.run(exercise())
+
+
+def test_detach_cancels_queued_selection_and_retries_failed_unsubscribe(caplog):
+    async def exercise():
+        monitor = Monitor()
+        original = monitor.subscribe
+        attempts = 0
+
+        def subscribe(callback):
+            stop = original(callback)
+
+            def flaky():
+                nonlocal attempts
+                attempts += 1
+                if attempts == 1:
+                    raise RuntimeError("private cleanup payload")
+                stop()
+
+            return flaky
+
+        monitor.subscribe = subscribe
+        bridge = PyCabSelectionBridge(monitor)
+        backend = DemoBackend()
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            session = SessionController(
+                CommandInterpreter(client, ScriptedProvider()),
+                request_selection=bridge.request_selection,
+            )
+            await bridge.attach(session)
+            task = asyncio.create_task(session.submit("select engine 737"))
+            await asyncio.wait_for(monitor.requested.wait(), 2)
+            await bridge.close()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert monitor.pending[0].cancelled()
+            await asyncio.to_thread(monitor.commit)
+            assert monitor.current.tmcc_id == 60
+            await bridge.close()
+            assert attempts == 2 and monitor.unsubscribed == 1
+            await session.close()
+            assert not (await client.call_tool("list_engines", {})).is_error
+
+    asyncio.run(exercise())
+    assert "private cleanup payload" not in caplog.text
+
+
+def test_current_public_pycab_monitor_contract_without_a_gui_or_native_runtime():
+    pycab = pytest.importorskip("pytrain_ui")
+
+    async def exercise():
+        monitor = pycab.CabSelectionMonitor()
+        queued = []
+        requested = asyncio.Event()
+
+        def dispatch(action):
+            queued.append(action)
+            requested.set()
+
+        monitor.bind_controller(
+            lambda scope, address: monitor.report_selection(scope.name, address), dispatch
+        )
+        monitor.report_selection("ENGINE", 60)
+        bridge = PyCabSelectionBridge(monitor)
+        async with Client(create_server(DemoBackend(), demo=True)) as client:
+            session = SessionController(
+                CommandInterpreter(client, ScriptedProvider()),
+                request_selection=bridge.request_selection,
+            )
+            await bridge.attach(session)
+            task = asyncio.create_task(session.submit("select train 1"))
+            await asyncio.wait_for(requested.wait(), 2)
+            await asyncio.to_thread(queued.pop(0))
+            reply = await asyncio.wait_for(task, 2)
+            assert not reply.error and session.state.selection == CommandContext("train", 1)
+            assert monitor.current.tmcc_id == 1 and monitor.current.scope.name == "TRAIN"
+            await bridge.close()
+            await session.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("rejected", [False, True])
+def test_named_control_waits_for_display_commit_and_retains_approval(rejected):
+    async def exercise():
+        monitor = Monitor()
+        bridge = PyCabSelectionBridge(monitor)
+        backend = DemoBackend()
+        approval = AsyncMock(return_value=True)
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            interpreter = CommandInterpreter(
+                client,
+                ScriptedProvider(),
+                write=True,
+                fast_controls=True,
+                remember_control_target=True,
+                approve=approval,
+            )
+            session = SessionController(
+                interpreter,
+                request_selection=bridge.request_selection,
+                follow_control_target=True,
+            )
+            await bridge.attach(session)
+            task = asyncio.create_task(session.submit("start engine 737"))
+            await asyncio.wait_for(monitor.requested.wait(), 2)
+            assert not backend.events
+            approval.assert_not_called()
+            assert session.state.selection == CommandContext("engine", 60)
+            error = RuntimeError("private unsaved panel") if rejected else None
+            await asyncio.to_thread(monitor.commit, error)
+            reply = await asyncio.wait_for(task, 2)
+            if rejected:
+                assert reply.result.status == "blocked"
+                assert not backend.events
+                approval.assert_not_called()
+                assert session.state.selection == CommandContext("engine", 60)
+            else:
+                assert reply.result.status == "completed"
+                assert backend.events[-1]["tmcc_id"] == 737
+                approval.assert_awaited_once()
+                assert session.state.selection == CommandContext("engine", 737)
+            await session.close()
+            assert interpreter.approve is approval
+            await bridge.close()
+
+    asyncio.run(exercise())

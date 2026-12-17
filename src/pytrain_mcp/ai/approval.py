@@ -1,5 +1,7 @@
 """Console policy: confirm speed increases; other available controls need no prompt."""
 
+from copy import deepcopy
+
 from .models import ToolInvocation
 from .tool_policy import WRITE_TOOLS
 
@@ -33,3 +35,36 @@ def requires_confirmation(invocation: ToolInvocation, preview: dict | None = Non
     pending = preview.get("target_speed")
     baseline = min(current, pending) if type(pending) is int and 0 <= pending <= 199 else current
     return target > baseline
+
+
+class ControlApprovalPolicy:
+    """Explicitly opt into the console policy, with host-provided confirmation UI.
+
+    No terminal or GUI assumptions. Hosts authorize live mode before supplying
+    this callback to the interpreter; the interpreter otherwise still denies
+    all writes. A required confirmation with no handler is denied.
+    """
+
+    def __init__(self, *, confirm_all=False, preview_speed=None, request_approval=None):
+        self.confirm_all = confirm_all
+        self.preview_speed = preview_speed
+        self.request_approval = request_approval
+
+    async def __call__(self, invocation):
+        proposed = deepcopy(invocation)
+        preview = None
+        if (
+            not self.confirm_all
+            and proposed.name in SPEED_TOOLS
+            and requires_confirmation(proposed)
+        ):
+            if self.preview_speed is not None:
+                try:
+                    preview = await self.preview_speed(deepcopy(proposed))
+                except Exception:
+                    pass
+        if not self.confirm_all and not requires_confirmation(proposed, preview):
+            return True
+        if self.request_approval is None:
+            return False
+        return await self.request_approval(deepcopy(proposed)) is True

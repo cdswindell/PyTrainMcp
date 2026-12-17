@@ -1,0 +1,263 @@
+"""Shared sessions preserve control checks without owning a terminal or runtime."""
+
+import asyncio
+import os
+import subprocess
+import sys
+from unittest.mock import AsyncMock
+
+import pytest
+from mcp import Client
+from test_interpreter import ScriptedProvider
+
+from pytrain_mcp.ai import CommandContext, CommandInterpreter
+from pytrain_mcp.ai.approval import ControlApprovalPolicy
+from pytrain_mcp.ai.models import ToolInvocation
+from pytrain_mcp.demo import DemoBackend
+from pytrain_mcp.server import create_server
+from pytrain_mcp.session import SessionController
+
+
+def make_interpreter(client, *, approve=None, write=True):
+    return CommandInterpreter(
+        client,
+        ScriptedProvider(),
+        write=write,
+        fast_controls=True,
+        remember_control_target=True,
+        approve=approve,
+    )
+
+
+def test_headless_session_selection_commands_echo_and_host_lifetime():
+    async def exercise():
+        backend = DemoBackend()
+        events = []
+        echo = AsyncMock(side_effect=lambda value: value)
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            session = SessionController(
+                make_interpreter(client, approve=AsyncMock(return_value=True)),
+                selection=CommandContext("engine", 60),
+                set_echo=echo,
+                on_event=events.append,
+            )
+            assert session.state.target_label == "engine 60"
+            assert (await session.submit("/engine 737")).exit_code == 0
+            assert session.state.selection == CommandContext("engine", 737)
+            assert (
+                await session.submit("enable command echo")
+            ).text == "PyTrain command echo enabled."
+            assert session.state.echo
+            assert (await session.submit("Reset")).result.status == "completed"
+            assert backend.events[-1]["tmcc_id"] == 737
+            assert session.state.target_label == "last engine 737"
+            assert (await session.submit("/help")).kind == "help"
+            assert (await session.submit("Q")).kind == "quit"
+            assert any(e.kind == "response" and e.response.result is not None for e in events)
+            assert any(e.kind == "timing" for e in events)
+            await session.clear()
+            assert session.state.target_label == "no selection"
+            await session.close()
+            await session.close()
+            assert session.state.phase == "closed"
+            assert not (await client.call_tool("list_engines", {})).is_error
+            with pytest.raises(RuntimeError, match="closed"):
+                await session.submit("Reset")
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("approved", [None, False, True])
+def test_controller_does_not_add_or_bypass_write_authorization(approved):
+    async def exercise():
+        backend = DemoBackend()
+        callback = AsyncMock(return_value=approved) if approved is not None else None
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            session = SessionController(
+                make_interpreter(client, approve=callback), selection=CommandContext("engine", 60)
+            )
+            result = (await session.submit("Reset")).result
+        assert result.status == ("completed" if approved is True else "blocked")
+        assert bool(backend.events) is (approved is True)
+
+    asyncio.run(exercise())
+
+
+def test_changed_gui_selection_cancels_active_and_queued_old_target_requests():
+    async def exercise():
+        entered = asyncio.Event()
+
+        async def approve(_):
+            entered.set()
+            await asyncio.Event().wait()
+
+        backend = DemoBackend()
+        events = []
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            interpreter = make_interpreter(client, approve=approve)
+            session = SessionController(
+                interpreter, selection=CommandContext("engine", 60), on_event=events.append
+            )
+            active = asyncio.create_task(session.submit("Reset"))
+            await asyncio.wait_for(entered.wait(), 2)
+            queued = asyncio.create_task(session.submit("Ring the bell once"))
+            await asyncio.sleep(0)
+            assert await session.select(CommandContext("train", 1), origin="gui")
+            for task in (active, queued):
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+            assert not backend.events
+            assert session.state.selection == CommandContext("train", 1)
+            interpreter.approve = AsyncMock(return_value=True)
+            assert (await session.submit("Reset")).result.status == "completed"
+            assert backend.events[-1]["scope"] == "train" and backend.events[-1]["tmcc_id"] == 1
+            assert any(e.kind == "cancelled" for e in events)
+
+    asyncio.run(exercise())
+
+
+def test_rapid_selection_changes_do_not_interrupt_cancellation_cleanup_or_admit_old_focus():
+    async def exercise():
+        entered = asyncio.Event()
+        cleaning = asyncio.Event()
+        release = asyncio.Event()
+
+        async def approve(_):
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cleaning.set()
+                await release.wait()
+
+        backend = DemoBackend()
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            session = SessionController(
+                make_interpreter(client, approve=approve), selection=CommandContext("engine", 60)
+            )
+            active = asyncio.create_task(session.submit("Reset"))
+            await asyncio.wait_for(entered.wait(), 2)
+            first = asyncio.create_task(session.select(CommandContext("engine", 737)))
+            await asyncio.wait_for(cleaning.wait(), 2)
+            second = asyncio.create_task(session.select(CommandContext("train", 1)))
+            await asyncio.sleep(0)
+            with pytest.raises(asyncio.CancelledError):
+                await session.submit("Reset")
+            assert not active.done()
+            release.set()
+            assert await asyncio.wait_for(asyncio.gather(first, second), 2) == [False, True]
+            with pytest.raises(asyncio.CancelledError):
+                await active
+            assert session.state.selection == CommandContext("train", 1)
+            assert not backend.events
+
+    asyncio.run(exercise())
+
+
+def test_input_generation_rejects_stale_completed_transcription():
+    async def exercise():
+        backend = DemoBackend()
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            session = SessionController(
+                make_interpreter(client, approve=AsyncMock(return_value=True)),
+                selection=CommandContext("engine", 60),
+            )
+            captured = session.state.generation
+            await session.select(CommandContext("engine", 737), origin="gui")
+            with pytest.raises(asyncio.CancelledError):
+                await session.submit("Reset", expected_generation=captured)
+            assert not backend.events
+            assert (
+                await session.submit("Reset", expected_generation=session.state.generation)
+            ).result.status == "completed"
+            assert backend.events[-1]["tmcc_id"] == 737
+
+    asyncio.run(exercise())
+
+
+def test_ui_selection_rejection_keeps_displayed_target_and_does_not_send_a_control():
+    async def exercise():
+        backend = DemoBackend()
+        host = AsyncMock(side_effect=RuntimeError("private unsaved panel details"))
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            session = SessionController(
+                make_interpreter(client, approve=AsyncMock(return_value=True)),
+                selection=CommandContext("engine", 60),
+                request_selection=host,
+            )
+            response = await session.submit("Select engine 737")
+            assert response.error and "private" not in response.text
+            assert session.state.selection == CommandContext("engine", 60)
+            assert not backend.events
+            host.assert_awaited_once_with(CommandContext("engine", 737))
+
+    asyncio.run(exercise())
+
+
+def test_observer_mutation_or_failure_does_not_change_receipt_or_delivery(caplog):
+    async def exercise():
+        backend = DemoBackend()
+
+        def observer(event):
+            if event.response and event.response.result:
+                event.response.result.executions[-1].invocation.arguments["tmcc_id"] = 9999
+            raise RuntimeError("private secret")
+
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            session = SessionController(
+                make_interpreter(client, approve=AsyncMock(return_value=True)),
+                selection=CommandContext("engine", 60),
+                on_event=observer,
+            )
+            response = await session.submit("Reset")
+            assert response.result.executions[-1].invocation.arguments["tmcc_id"] == 60
+            assert backend.events[-1]["tmcc_id"] == 60
+
+    asyncio.run(exercise())
+    assert "private secret" not in caplog.text
+
+
+def test_shared_approval_policy_works_without_stdin_and_fails_closed_for_unknown_speed():
+    async def exercise():
+        bell = ToolInvocation(
+            "set_engine_bell", {"scope": "engine", "tmcc_id": 60, "state": "ding"}, False, "bell"
+        )
+        speed = ToolInvocation(
+            "set_engine_speed", {"scope": "engine", "tmcc_id": 60, "speed": 10}, False, "speed"
+        )
+        assert await ControlApprovalPolicy()(bell)
+        assert not await ControlApprovalPolicy()(speed)
+        reader = AsyncMock(return_value=True)
+        preview = AsyncMock(
+            return_value={
+                "scope": "engine",
+                "tmcc_id": 60,
+                "requested_speed": 10,
+                "current_speed": 20,
+                "target_speed": 20,
+            }
+        )
+        assert await ControlApprovalPolicy(preview_speed=preview, request_approval=reader)(speed)
+        reader.assert_not_called()
+        assert await ControlApprovalPolicy(confirm_all=True, request_approval=reader)(bell)
+        reader.assert_awaited_once()
+
+    asyncio.run(exercise())
+
+
+def test_session_import_does_not_load_terminal_audio_gui_or_native_runtime():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from pytrain_mcp.session import SessionController; "
+            "assert not any(m in sys.modules for m in ("
+            "'pytrain_mcp.chat','pytrain_mcp.voice','pytrain_ui','PySide6',"
+            "'sounddevice','openai','pytrain','mcp'))",
+        ],
+        env=dict(os.environ),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr

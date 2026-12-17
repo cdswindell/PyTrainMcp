@@ -1,0 +1,97 @@
+# Shared command sessions
+
+`pytrain_mcp.session.SessionController` is the UI-independent entry point for
+completed command text. Both terminal consoles now use it. A GUI can use the same
+controller without terminal input, output, microphone access or Qt imports.
+
+The host constructs and owns the MCP client, model/transcription providers and
+PyTrain runtime. The controller borrows its `CommandInterpreter`; closing the
+controller cancels its pending work and clears its context, without closing the
+client or shutting down PyTrain. Use one interpreter per controller, on one
+asyncio loop. Keep blocking work off the GUI thread.
+
+## API and events
+
+```python
+from pytrain_mcp.ai import CommandContext, CommandInterpreter
+from pytrain_mcp.session import SessionController
+
+
+async def run_session(client, provider, publish):
+    interpreter = CommandInterpreter(client, provider, fast_controls=True)
+    session = SessionController(interpreter, on_event=publish)
+    try:
+        await session.select(CommandContext("engine", 737), origin="application")
+        response = await session.submit("Which engine is selected?")
+        return response
+    finally:
+        await session.close()
+```
+
+This example is read-only. Enabling writes requires both server/interpreter write
+permission and an explicit asynchronous approval callback. Creating a controller
+does not authorize controls. `ControlApprovalPolicy` in `ai.approval` shares the
+terminal policy with other UIs: fresh backend speed preview allows speed
+reductions without a prompt, while increases or unknown positive speed changes
+require approval. A required confirmation without a UI callback is denied.
+`confirm_all=True` retains strict confirmation. The terminal adapter still
+requires a TTY for live approval and keeps its existing prompts.
+
+`MCPServices(client).preview_speed` supplies the read-only speed comparison.
+Attached servers now expose `preview_engine_speed` for the host policy, outside
+the model tool allowlist. Echo is still host-owned on borrowed runtimes; the
+attached server does not expose `set_command_echo`.
+
+`submit()` returns `SessionResponse`: a result containing the existing
+`InterpretationResult`, a selection/echo/help/quit response, or an error. Console
+rendering remains in `chat.py`. Events report state, selection, response,
+cancellation and timing. The observer runs synchronously on the worker loop;
+marshal to a GUI using queued signals. Events are copied before delivery and
+observer exceptions are isolated. Do not call `select()` or `close()` recursively
+from an active request's callback; schedule host-driven changes independently.
+
+State includes explicit selection, last verified control target, echo state,
+phase and generation. Slash commands, natural selection, echo, bounded query
+history, startup receipts and fast/model dispatch retain their terminal behavior.
+`navigation=False` preserves one-shot console semantics. `/clear` clears all
+history/targets; GUI selection updates clear the implicit last target while
+retaining bounded query history and startup receipts.
+
+## Selection, cancellation and recorded input
+
+`select(context, origin="gui")` adopts an external selection without requesting
+a display change. `None` clears implicit engine/train focus, including when the
+GUI switches to another component scope. Selection changes cancel active work,
+invalidate queued requests and wait for cooperative cleanup before adopting the
+latest target. `cancel()` invalidates pending work without changing explicit
+selection. An already submitted native command cannot be recalled; uncertain
+writes must not be retried automatically. Native timeout/cancellation can
+invalidate an attachment; manual PyCab controls remain independent.
+
+A recording adapter should capture `session.state.generation` when recording
+starts. After obtaining the final transcript, pass it to
+`submit(text, expected_generation=captured_generation)`. A selection/cancellation
+change causes `CancelledError` rather than sending that old recording to a new
+engine. Never execute partial transcripts. The controller does not record or
+transcribe audio; the standalone voice adapter retains its existing input loop.
+
+A host can supply `request_selection(context)` to change its display. It must
+return the committed matching `CommandContext`, or raise on refusal. The
+controller only adopts a requested target after this completes. With
+`follow_control_target=True`, validated named engine/train controls also request
+display selection before approval/submission. Refused display changes block the
+control. This option does not add authorization; the original approval callback
+still runs. It is opt-in, preserving terminal behavior, and requires a display
+handler. `close()` restores the original interpreter approval callback.
+
+See [Steam Deck integration](steam-deck-integration.md) for the actual PyCab
+selection APIs, optional credential gate and Flatpak packaging plan.
+
+## Verification
+
+Offline tests cover terminal compatibility, explicit write authorization,
+selection changes during approval, queued work, rapid selection changes during
+cancellation cleanup, stale transcripts, observer isolation, host-selection
+refusal and borrowed-client/runtime lifetime. Bridge tests cover GUI-thread
+notifications and the public PyCab monitor contract without starting a GUI.
+Real microphone, Qt rendering and Deck suspend/resume testing remain separate.

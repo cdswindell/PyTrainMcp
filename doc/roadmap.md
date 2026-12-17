@@ -61,3 +61,17 @@ entry points are supported. Offline tests use fake microphones and mocked HTTP.
 See [voice setup](voice.md). Real microphone/API and Steam Deck testing remain
 operator tasks; hold-to-talk button bindings, streaming, spoken replies and PyCab
 integration remain future work.
+
+## Shared session / PyCab foundation
+
+The terminal consoles now share a UI-independent session controller with
+selection, cancellation/generation tracking, events and the existing approval
+policy. An adapter uses PyCab's public selection monitor for GUI updates and
+committed engine/train display requests. An explicit `.env` helper gates the
+future Deck voice/MCP feature without affecting manual PyCab or standalone MCP.
+See [session API](session-controller.md) and [Deck integration](steam-deck-integration.md).
+
+Next: wire an optional push-to-talk PyCab UI to this controller on a worker loop,
+then pin/package it into the existing nogpio Flatpak and validate real Deck audio,
+focus, approvals and suspend/resume. No PyCab/Flatpak UI changes or local speech
+recognizer are included in the controller extraction.
