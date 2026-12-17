@@ -282,3 +282,28 @@ Explicit select/choose/focus-on requests bypass the language model and invoke
 the existing resolver through `CommandInterpreter.resolve_selection`. Only a
 unique resolver result becomes console focus. Ambiguity clears focus. The next
 control receives this host selection and undergoes the usual identity checks.
+
+
+## Local control planning and latency
+
+`ai.fast_controls.local_control` parses only a complete single-intent utterance
+with a supplied engine/train context. Its session proposes one normal tool call
+and formats the accepted MCP receipt. The interpreter runs that call through its
+existing validation, limits, reference binding, approval, dispatch and uncertain
+receipt paths. Local plans always revalidate identity before/after approval,
+including when remembered-target tracking is disabled. Effective context is
+computed after revalidating a remembered identity, so a newer named control wins
+over an older host selection. The model is not used as a retry for a local error.
+
+Standalone consoles enable this option by default with `-no-fast-controls` as an
+opt-out. Embedded interpreters retain `fast_controls=False`. Missing selection,
+explicit names, unsupported wording and compound requests defer in full to the
+provider session. Read-only mode never creates a local write plan. There is no
+model/tool-catalog cache, weakened check, speculative action or partial transcript.
+
+`InterpretationResult` includes model request count, local-plan flag and monotonic
+phase durations. Voice timing diagnostics report MCP discovery/state/control,
+model, and approval including speed preview separately from the total. A local
+control has zero model requests. Inference timings measure API waits; local
+schema validation overhead remains in the total. Live latency is measured by the
+user's console, not inferred from offline test speed.

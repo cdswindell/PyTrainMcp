@@ -81,3 +81,6 @@ class InterpretationResult:
     text: str
     status: Literal["completed", "blocked", "error", "limit"]
     executions: tuple[ToolExecution, ...] = ()
+    timings: tuple[tuple[str, float], ...] = ()
+    model_requests: int = 0
+    local_control: bool = False

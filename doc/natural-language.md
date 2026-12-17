@@ -300,6 +300,17 @@ should verify the target, exact arguments and physical layout before confirming.
 Do not rely on the AI for emergency stopping. Normal PyTrain/PyCab controls
 remain independent of the AI service.
 
+## Faster simple controls
+
+The consoles parse exact single-intent commands on an explicitly selected or
+freshly remembered engine/train locally. `Reset`, `Ring the bell once`,
+`Shut her down silently`, `Stop` and `set her to slow speed` avoid interpretation
+model requests and use a local receipt acknowledgment. They retain discovered
+schema validation, identity reads, write permission and the console approval
+policy. Named/compound/unsupported requests keep the full model path; no local
+prefix is executed. Use `-no-fast-controls` to disable this optimization.
+See [voice latency and supported forms](voice.md#faster-selected-target-controls).
+
 ## Startup and shutdown dialogue
 
 "Start up silently" and "shut her down silently" request the native immediate

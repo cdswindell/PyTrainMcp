@@ -59,6 +59,12 @@ def _parse_args(
         help="Confirm every live write, instead of only speed increases.",
     )
     parser.add_argument(
+        "-no-fast-controls",
+        "--no-fast-controls",
+        action="store_true",
+        help="Disable local parsing of simple controls; use the model instead.",
+    )
+    parser.add_argument(
         "-model", "--model", help="Override PYTRAIN_MCP_MODEL and the default model."
     )
     parser.add_argument(
@@ -320,6 +326,14 @@ async def _console(args, interpreter, *, set_echo=None, read_command=None, on_ti
                 on_timing(
                     "interpretation/control including approval", time.perf_counter() - started
                 )
+        if on_timing is not None:
+            for phase, seconds in result.timings:
+                on_timing(phase, seconds)
+            print(
+                f"Voice control | {'local' if result.local_control else 'model'} path | "
+                f"model requests: {result.model_requests}",
+                file=sys.stderr,
+            )
         _print_result(result, args.trace)
         return 0 if result.status == "completed" else 1
 
@@ -407,6 +421,7 @@ async def _run(args, *, source_launcher: Path | None = None, console=None, appro
                 model_timeout=args.ai_timeout,
                 history_turns=args.history_turns,
                 remember_control_target=not args.no_control_context,
+                fast_controls=not args.no_fast_controls,
             )
 
             async def set_echo(enabled):

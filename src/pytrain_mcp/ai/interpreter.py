@@ -6,6 +6,7 @@ import asyncio
 import json
 import math
 import re
+import time
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import asdict, dataclass
@@ -14,6 +15,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from ..identity import normalize_bt_id, resolve_identity
+from .fast_controls import local_control
 from .models import (
     AIError,
     CommandContext,
@@ -212,6 +214,7 @@ class CommandInterpreter:
         history_turns: int = 0,
         history_chars: int = 12000,
         remember_control_target: bool = False,
+        fast_controls: bool = False,
     ):
         if type(max_rounds) is not int or not 1 <= max_rounds <= 20:
             raise ValueError("max_rounds must be an integer from 1 to 20.")
@@ -225,6 +228,9 @@ class CommandInterpreter:
             raise ValueError("history_chars must be an integer from 1 to 100000.")
         if type(remember_control_target) is not bool:
             raise ValueError("remember_control_target must be a boolean.")
+        if type(fast_controls) is not bool:
+            raise ValueError("fast_controls must be a boolean.")
+        self.fast_controls = fast_controls
         self.remember_control_target = remember_control_target
         self._last_control_target: _ControlTarget | None = None
         self._started_targets: dict[CommandContext, _StartupSubmission] = {}
@@ -469,6 +475,21 @@ class CommandInterpreter:
             return result
 
     async def _execute(self, command: str, context: CommandContext | None) -> InterpretationResult:
+        timings = {
+            "MCP discovery/state/control": 0.0,
+            "model": 0.0,
+            "approval including speed preview": 0.0,
+        }
+        model_requests = 0
+        local_session = None
+
+        async def measured(phase, operation):
+            started = time.perf_counter()
+            try:
+                return await operation
+            finally:
+                timings[phase] += time.perf_counter() - started
+
         events: list[ToolExecution] = []
         call_ids: set[str] = set()
         writes: set[str] = set()
@@ -498,7 +519,11 @@ class CommandInterpreter:
             )
             try:
                 result = await asyncio.wait_for(
-                    self.client.call_tool(invocation.name, invocation.arguments), self.tool_timeout
+                    measured(
+                        "MCP discovery/state/control",
+                        self.client.call_tool(invocation.name, invocation.arguments),
+                    ),
+                    self.tool_timeout,
                 )
                 if result.is_error or not isinstance(result.structured_content, dict):
                     raise AIError("No identity result.")
@@ -538,10 +563,17 @@ class CommandInterpreter:
                 event.status in ("submitted", "uncertain") for event in events
             ):
                 text += " Earlier submitted commands may still execute; check layout state."
-            return InterpretationResult(text, status, tuple(events))
+            return InterpretationResult(
+                text,
+                status,
+                tuple(events),
+                tuple(timings.items()),
+                model_requests,
+                local_session is not None,
+            )
 
         try:
-            tools = await self._discover()
+            tools = await measured("MCP discovery/state/control", self._discover())
             if not tools:
                 return finish("error", "No authorized PyTrain MCP tools are available.")
             remembered = self._last_control_target
@@ -606,7 +638,12 @@ class CommandInterpreter:
                 )
             # Give providers their own schema copies so their normalization
             # cannot change the validation/authorization catalog.
-            session = self.provider.session(instructions, prompt, deepcopy(tuple(tools.values())))
+            local_session = (
+                local_control(command, context) if self.fast_controls and self.write else None
+            )
+            session = local_session or self.provider.session(
+                instructions, prompt, deepcopy(tuple(tools.values()))
+            )
         except AIError as exc:
             return finish("error", str(exc))
         except Exception:
@@ -615,7 +652,13 @@ class CommandInterpreter:
         outputs: tuple[ToolOutput, ...] = ()
         for round_no in range(self.max_rounds):
             try:
-                turn = await asyncio.wait_for(session.next(outputs), self.model_timeout)
+                if local_session is not None:
+                    turn = await session.next(outputs)
+                else:
+                    model_requests += 1
+                    turn = await asyncio.wait_for(
+                        measured("model", session.next(outputs)), self.model_timeout
+                    )
             except AIError as exc:
                 return finish("error", str(exc))
             except Exception:
@@ -684,7 +727,9 @@ class CommandInterpreter:
                                 "verified target for this reference. "
                                 "Specify the engine/train again.",
                             )
-                    if self.remember_control_target and invocation.arguments.get("scope") in (
+                    if (
+                        self.remember_control_target or local_session is not None
+                    ) and invocation.arguments.get("scope") in (
                         "engine",
                         "train",
                     ):
@@ -714,7 +759,13 @@ class CommandInterpreter:
                         try:
                             # A callback receives a copy; it cannot mutate the
                             # validated arguments before the actual submission.
-                            approved = await self.approve(deepcopy(invocation)) is True
+                            approved = (
+                                await measured(
+                                    "approval including speed preview",
+                                    self.approve(deepcopy(invocation)),
+                                )
+                                is True
+                            )
                         except Exception:
                             pass
                     if not approved:
@@ -734,7 +785,10 @@ class CommandInterpreter:
                             )
                 try:
                     result = await asyncio.wait_for(
-                        self.client.call_tool(invocation.name, invocation.arguments),
+                        measured(
+                            "MCP discovery/state/control",
+                            self.client.call_tool(invocation.name, invocation.arguments),
+                        ),
                         self.tool_timeout,
                     )
                     if result.is_error or not isinstance(result.structured_content, dict):

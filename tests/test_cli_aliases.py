@@ -40,6 +40,7 @@ def test_shared_options_match(parser, single, double):
         (["-history-turns", "0"], ["--history-turns", "0"]),
         (["-trace"], ["--trace"]),
         (["-no-control-context"], ["--no-control-context"]),
+        (["-no-fast-controls"], ["--no-fast-controls"]),
         (["-engine", "37"], ["--engine", "37"]),
         (["-train", "1"], ["--train", "1"]),
     ],

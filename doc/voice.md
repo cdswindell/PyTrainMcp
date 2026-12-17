@@ -82,9 +82,14 @@ Do not use voice as the emergency-stop path; normal physical controls remain
 available independently.
 
 Each provider keeps its API client open across utterances. `-voice-timings`
-reports capture duration, transcription duration, and interpretation/control
-including approval time. These measurements help separate capture/network/model
-costs from time spent approving. This first milestone uploads a completed
+reports capture duration, transcription duration, and total interpretation/control
+including approval. It also breaks that total into MCP discovery/state/control,
+model requests, and approval (including speed preview). These phase durations
+exclude some local parsing/validation work and need not sum exactly to the total.
+The diagnostic shows `local path | model requests: 0` for supported local commands;
+model fallback shows the actual number of model requests. Approval time includes
+operator waiting. These measurements help separate network/model costs from
+local control and time spent approving. This first milestone uploads a completed
 recording; it makes no low-latency guarantee. Streaming transcription while
 speaking, real Deck latency measurements, optional local recognition and spoken
 responses remain follow-up work. Never execute partial transcripts for speed.
@@ -127,3 +132,42 @@ PYTHONPATH=src python -m pytest tests/test_voice.py tests/test_source_launchers.
 
 Say `Select the Amtrak switcher` to set console focus before `Reset` or other
 follow-ups. A unique resolver result updates the displayed selection.
+
+## Faster selected-target controls
+
+Both voice and text consoles recognize a bounded set of complete, single-intent
+commands locally when an engine/train is selected or freshly remembered from a
+successful control. Examples:
+
+| Command | Operation |
+|---|---|
+| `Reset` | Native reset |
+| `Ring the bell once` | Bell ding |
+| `Turn the bell on` / `bell off` | Bell state |
+| `Start up silently` / `fire up immediately` | Immediate startup |
+| `Shut her down without dialog` | Immediate shutdown |
+| `Stop` | Selected-target immediate speed zero |
+| `Set her to slow speed` / `set speed to 10 steps` | Named/numeric speed |
+
+The immediate aliases include silently, without dialog/dialogue, without
+announcements, immediate and immediately; delayed selects delayed. Unqualified
+startup/shutdown retains auto. Normal case, spacing, trailing sentence punctuation
+and a polite please are accepted. This is exact parsing, not fuzzy matching.
+
+These commands make **zero interpretation-model requests** and acknowledge the
+actual MCP receipt locally. Transcription still uses OpenAI, and the model-access
+check still runs at startup. Commands still pass through the same discovered
+schemas, write permission, fresh target identity reads before/after approval,
+speed-increase approval, tool limits and uncertain-delivery handling. This works
+with `-confirm-all` too. `-no-control-context` disables remembered-target use but
+still allows local commands on an explicit selection, with fresh identity reads.
+
+A missing target, a name such as Amtrak/Biden, a compound or conditional request,
+or wording outside this grammar goes to the existing model path in full; no
+fragment is executed locally. Failed local execution is never retried through
+the model. Say `Select my Amtrak switcher` first to use local follow-ups.
+`-no-fast-controls` (also `--no-fast-controls`) restores model interpretation for
+all controls; embedded interpreters opt in with `fast_controls=True`.
+
+Compare the same selected-target commands with and without `-no-fast-controls`
+using `-voice-timings`. No real-layout latency target has been established yet.
