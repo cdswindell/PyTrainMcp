@@ -5,6 +5,18 @@ destination="${2:?artifact directory required}"
 revision="$(git -C "$upstream" rev-parse HEAD)"
 expected="96ec4d9823e9d0211944172da35f9f29134af990"
 [[ "$revision" == "$expected" ]]
+# Log the selected device description for a verifiable hardware-GPU result.
+python3 - "$upstream/src/whisper.cpp" <<'PATCH'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+s = p.read_text()
+needle = '    ggml_backend_t result = ggml_backend_dev_init(dev, nullptr);'
+assert s.count(needle) == 1
+s = s.replace(needle, '    WHISPER_LOG_INFO("benchmark GPU: %s\\n", '
+              'ggml_backend_dev_description(dev));\n' + needle)
+p.write_text(s)
+PATCH
 cmake -S "$upstream" -B "$upstream/build-vulkan" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
   -DCMAKE_EXE_LINKER_FLAGS="-static-libgcc -static-libstdc++" \
