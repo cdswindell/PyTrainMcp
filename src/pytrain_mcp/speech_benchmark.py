@@ -55,6 +55,34 @@ PHRASES = (
 )
 
 
+VALIDATION_PHRASES = (
+    "Blow the horn twice.",
+    "Blow the horn once.",
+    "Sound the horn.",
+    "Blow the whistle twice.",
+    "Ring the bell once.",
+    "Apply the train brake.",
+    "Release the train brake.",
+    "Set the train brake to two.",
+    "Increase the train brake.",
+    "Decrease the train brake.",
+    "Do not blow the horn.",
+    "Do not apply the brake.",
+    "Is the train brake on?",
+    "Which engine is selected?",
+    "Start my Amtrak switcher.",
+    "Fire up Biden.",
+    "Shut her down silently.",
+    "Set engine eighty eight to speed five.",
+    "Stop all engines.",
+    "Smoke off.",
+    "Turn the headlight on.",
+    "Make it quieter.",
+    "Open the front coupler.",
+    "Turn the lights on, then ring the bell.",
+)
+
+
 def _private_write(path, content):
     # Exclusive creation avoids overwriting recordings or previous results.
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -66,7 +94,9 @@ def _json_bytes(value):
     return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode()
 
 
-async def record_corpus(folder, *, phrases=PHRASES, recorder=None, read_line=read_terminal_line):
+async def record_corpus(
+    folder, *, phrases=PHRASES, recorder=None, read_line=read_terminal_line, metadata=None
+):
     folder = Path(folder).expanduser()
     folder.mkdir(parents=True, mode=0o700, exist_ok=False)
     recorder = recorder or SoundDeviceRecorder()
@@ -87,7 +117,10 @@ async def record_corpus(folder, *, phrases=PHRASES, recorder=None, read_line=rea
             entries.append({"file": name, "expected": phrase})
             # Persist each successful sample, retaining it if capture is interrupted.
             temporary = folder / ".manifest.tmp"
-            _private_write(temporary, _json_bytes({"version": 1, "samples": entries}))
+            _private_write(
+                temporary,
+                _json_bytes({"version": 1, "samples": entries, "capture": metadata or {}}),
+            )
             temporary.replace(folder / "manifest.json")
             print(f"Saved {name}")
     finally:
@@ -156,6 +189,9 @@ def word_errors(expected, actual):
 class LocalTranscriber:
     def __init__(self, args):
         self.backend = args.backend
+        self.beam_size = getattr(args, "whisper_beam_size", 1)
+        if type(self.beam_size) is not int or self.beam_size not in (1, 3, 5):
+            raise ValueError("Whisper beam size must be 1, 3 or 5.")
         if self.backend == "faster-whisper":
             from faster_whisper import WhisperModel
 
@@ -175,7 +211,7 @@ class LocalTranscriber:
             segments, _ = self.model.transcribe(
                 io.BytesIO(audio),
                 language="en",
-                beam_size=1,
+                beam_size=self.beam_size,
                 condition_on_previous_text=False,
                 vad_filter=False,
                 temperature=0,
@@ -262,6 +298,20 @@ def _versions():
 async def run_benchmark(args):
     # Validate every input before creating a provider or sending any audio.
     samples = load_corpus(args.corpus)
+    capture = json.loads((args.corpus.expanduser() / "manifest.json").read_text()).get(
+        "capture", {}
+    )
+    capture = (
+        {
+            key: value
+            for key, value in capture.items()
+            if key in {"condition", "recorder", "input_device", "phrase_set"}
+            and isinstance(value, str)
+            and len(value) <= 256
+        }
+        if isinstance(capture, dict)
+        else {}
+    )
     output = args.output.expanduser()
     if output.exists():
         raise VoiceError("Output already exists; choose a new report filename.")
@@ -289,7 +339,9 @@ async def run_benchmark(args):
         settings={
             "threads": args.threads,
             "cpu_int8": args.backend == "faster-whisper",
-            "whisper_beam_size": 1,
+            "whisper_beam_size": getattr(args, "whisper_beam_size", 1)
+            if args.backend == "faster-whisper"
+            else None,
             "language": "en",
             "seed": 0,
         },
@@ -299,6 +351,7 @@ async def run_benchmark(args):
             "python": platform.python_version(),
             "cpu_count": os.cpu_count(),
         },
+        capture=capture,
         packages=_versions(),
         initialization_seconds=load_seconds,
         corpus=[{k: v for k, v in sample.items() if k != "audio"} for sample in samples],
@@ -325,6 +378,23 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="mode", required=True)
     record = commands.add_parser("record", help="Save explicit microphone recordings locally")
     record.add_argument("-corpus", "--corpus", type=Path, required=True)
+    record.add_argument(
+        "-phrase-set", "--phrase-set", choices=["baseline", "validation"], default="baseline"
+    )
+    record.add_argument(
+        "-condition",
+        "--condition",
+        choices=["unspecified", "quiet", "layout-noise"],
+        default="unspecified",
+    )
+    record.add_argument(
+        "-recorder", "--recorder", choices=["auto", "pipewire", "sounddevice"], default="auto"
+    )
+    record.add_argument(
+        "-input-device",
+        "--input-device",
+        help="PipeWire target node or sounddevice input name/index",
+    )
     run = commands.add_parser("run", help="Replay the corpus; no layout commands are executed")
     run.add_argument("-corpus", "--corpus", type=Path, required=True)
     run.add_argument(
@@ -334,6 +404,14 @@ def main(argv=None):
     run.add_argument("-repeats", "--repeats", type=_positive, default=3)
     run.add_argument("-threads", "--threads", type=_positive, default=4)
     run.add_argument("-whisper-model", "--whisper-model", default="base.en")
+    run.add_argument(
+        "-whisper-beam-size",
+        "--whisper-beam-size",
+        type=int,
+        choices=[1, 3, 5],
+        default=1,
+        help="Decoder alternatives; 1 retains the original baseline",
+    )
     run.add_argument("-vosk-model", "--vosk-model", type=Path)
     run.add_argument("-openai-model", "--openai-model", default=DEFAULT_TRANSCRIPTION_MODEL)
     run.add_argument("-env-file", "--env-file", type=Path, default=Path(".env"))
@@ -342,7 +420,23 @@ def main(argv=None):
     if args.mode == "run" and (not math.isfinite(args.timeout) or args.timeout <= 0):
         parser.error("Timeout must be a positive finite number.")
     try:
-        asyncio.run(record_corpus(args.corpus) if args.mode == "record" else run_benchmark(args))
+        if args.mode == "record":
+            from .benchmark_recording import select_recorder
+
+            recorder, kind = select_recorder(args.recorder, args.input_device)
+            metadata = {
+                "condition": args.condition,
+                "recorder": kind,
+                "input_device": args.input_device or "default",
+                "phrase_set": args.phrase_set,
+            }
+            phrases = VALIDATION_PHRASES if args.phrase_set == "validation" else PHRASES
+            print(f"Input: {kind}, {metadata['input_device']}; condition: {args.condition}.")
+            asyncio.run(
+                record_corpus(args.corpus, phrases=phrases, recorder=recorder, metadata=metadata)
+            )
+        else:
+            asyncio.run(run_benchmark(args))
         return 0
     except (KeyboardInterrupt, EOFError):
         print("Benchmark stopped. Previously saved recordings are retained.", file=sys.stderr)

@@ -234,3 +234,59 @@ def test_benchmark_launcher_help_works_without_optional_recognizers(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert "record" in result.stdout and "run" in result.stdout
+
+
+@pytest.mark.parametrize("beam", [1, 3, 5])
+def test_beam_choice_is_explicit_and_does_not_repair_output(monkeypatch, tmp_path, beam):
+    model = SimpleNamespace(
+        transcribe=Mock(return_value=(iter([SimpleNamespace(text="Apply the train break.")]), None))
+    )
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Mock(return_value=model))
+    )
+    options = args(tmp_path, tmp_path / "result", "faster-whisper")
+    options.whisper_beam_size = beam
+    transcriber = bench.create_transcriber(options)
+    assert asyncio.run(transcriber.transcribe(audio())) == "Apply the train break."
+    keywords = model.transcribe.call_args.kwargs
+    assert keywords["beam_size"] == beam
+    assert "hotwords" not in keywords and "initial_prompt" not in keywords
+
+
+def test_record_metadata_is_retained_and_beam_size_is_reported(tmp_path, monkeypatch):
+    folder = tmp_path / "corpus"
+    recorder = SimpleNamespace(capture=AsyncMock(return_value=audio()))
+    metadata = dict(
+        condition="layout-noise",
+        recorder="pipewire",
+        input_device="default",
+        phrase_set="validation",
+        unrelated="not propagated",
+    )
+    asyncio.run(
+        bench.record_corpus(
+            folder,
+            phrases=("Apply the train brake.",),
+            recorder=recorder,
+            read_line=AsyncMock(return_value=""),
+            metadata=metadata,
+        )
+    )
+    fake = SimpleNamespace(
+        transcribe=AsyncMock(return_value="Apply the train brake."), aclose=AsyncMock()
+    )
+    monkeypatch.setattr(bench, "create_transcriber", lambda _: fake)
+    options = args(folder, tmp_path / "result.json", "faster-whisper")
+    options.whisper_beam_size = 3
+    report = asyncio.run(bench.run_benchmark(options))
+    assert report["settings"]["whisper_beam_size"] == 3
+    assert report["capture"] == {
+        key: value for key, value in metadata.items() if key != "unrelated"
+    }
+
+
+def test_validation_set_includes_horn_brake_and_noncontrol_utterances():
+    assert "Blow the horn twice." in bench.VALIDATION_PHRASES
+    assert "Apply the train brake." in bench.VALIDATION_PHRASES
+    assert any(text.startswith("Do not ") for text in bench.VALIDATION_PHRASES)
+    assert any(text.endswith("?") for text in bench.VALIDATION_PHRASES)

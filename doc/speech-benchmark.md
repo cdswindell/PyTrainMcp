@@ -138,3 +138,75 @@ It covers private recording persistence, interruption, path confinement, input
 validation before provider creation, accuracy metrics, latency accounting, lazy
 Whisper inference, Vosk segment handling, provider cleanup and launcher behavior.
 Tests never open a microphone, download models, call OpenAI or control hardware.
+
+## Horn/brake accuracy and fresh Deck microphone recordings
+
+The initial beam-1 Deck run misheard the horn phrase and wrote “break” for
+“brake.” A limited Mac comparison tested beam 3 and vocabulary hints. Beam 3
+without hints matched all 20 original phrases after the documented number and
+shutdown-format normalization. Vocabulary hints still misheard the horn, so they
+are not part of this change. These original recordings are tuning data, not an
+independent validation set. The Deck still needs its own beam-3 run.
+
+`-whisper-beam-size 1|3|5` selects how many decoding alternatives are considered.
+The default remains 1 for reproducible comparison with earlier reports. Beam 3
+uses more computation; reports record the actual setting. No transcript words
+are automatically rewritten, and reference text is never passed to recognition.
+The live voice console and all command safety checks are unchanged.
+
+The updated Deck kit includes two helpers, copied from `cli/deck-speech/` into
+its root. With the kit already set up, compare the original corpus first:
+
+```bash
+cd "$HOME/Downloads/PyTrainSpeechDeck"
+bash run-accuracy.sh
+```
+
+This replays the same original corpus using beam 1 and beam 3, three times per
+recording, with separate JSON reports. The original model and speech-library
+versions stay fixed. The model may decode differently across CPU architectures;
+Mac success is not a guarantee that the Deck errors are fixed.
+
+Then select the Deck's built-in microphone as the default input in Desktop
+Audio settings. Record two new sets at the same normal holding distance:
+
+```bash
+bash record-validation.sh quiet
+bash record-validation.sh layout-noise
+```
+
+The second session should include representative layout noise while you speak
+normally. Keep microphone routing, holding distance and speaking volume similar.
+Each uses 24 prompts with multiple horn/brake requests, roster names, other
+controls, questions and negated requests. Enter starts/stops each recording;
+`q` finishes early. These sessions record only: no commands are interpreted or
+sent to a layout. New timestamped folders under `corpora/` retain the WAVs and
+condition/input metadata, while the original Mac corpus remains available.
+
+The recorder uses PipeWire's `pw-record` when available, so it does not need
+PortAudio installed into SteamOS. It captures bounded raw mono 16 kHz PCM and
+wraps it in the standard benchmark WAV format. It waits for initial captured
+frames before displaying the stop prompt. Cancellation, EOF, timeout and input
+process failure discard the current clip, stop the process and remove temporary
+audio. Previous successful clips are retained. There is no automatic retry or
+switch to another microphone during a recording.
+
+If `pw-record` is unavailable, auto mode selects the existing sounddevice
+recorder, which requires a working PortAudio installation. An explicit
+`-recorder pipewire|sounddevice` overrides selection. `-input-device` takes a
+PipeWire node name/ID or a sounddevice device name/index. The default is the
+system's selected input. PipeWire's supported options are documented in
+[the pw-cat manual](https://docs.pipewire.org/page_man_pw-cat_1.html).
+
+After each session, the helper prints an exact replay command for its new folder:
+
+```bash
+bash run-accuracy.sh corpora/deck-layout-noise-TIMESTAMP
+```
+
+Run that command for both fresh sets. It creates an `accuracy-study-*.tar.gz`
+archive under `results/`, containing the selected recordings and both reports.
+Copy those archives back to the Mac for comparison. They contain private audio;
+there is no OpenAI request or API-key requirement. Inspect target/action/number
+errors and preserved negations/questions, not just aggregate word-error rate.
+The fresh quiet/noisy sets are the held-out test of the tuning decision.
