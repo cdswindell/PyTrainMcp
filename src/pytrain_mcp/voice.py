@@ -100,7 +100,10 @@ async def read_terminal_line(prompt: str) -> str:
 
 
 class SoundDeviceRecorder:
-    def __init__(self, *, max_seconds: float = 20, device=None, stream_factory=None):
+    def __init__(
+        self, *, max_seconds: float = 20, device=None, stream_factory=None, allow_silence=False
+    ):
+        self.allow_silence = allow_silence
         if not 1 <= max_seconds <= 60:
             raise ValueError("Capture duration must be between 1 and 60 seconds.")
         self.max_seconds = max_seconds
@@ -159,7 +162,7 @@ class SoundDeviceRecorder:
             raise VoiceError("Audio overflow or capture error; the utterance was discarded.")
         pcm = b"".join(chunks)
         samples = array("h", pcm)
-        if not samples or max(abs(value) for value in samples) < 64:
+        if not samples or (not self.allow_silence and max(abs(value) for value in samples) < 64):
             raise VoiceError("No audible input captured; no audio was sent.")
         return _wav(pcm)
 

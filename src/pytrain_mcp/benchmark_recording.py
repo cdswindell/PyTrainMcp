@@ -13,7 +13,8 @@ from .voice import SAMPLE_RATE, SoundDeviceRecorder, VoiceError, _wav
 
 
 class PipeWireRecorder:
-    def __init__(self, *, max_seconds=20, device=None, executable=None):
+    def __init__(self, *, max_seconds=20, device=None, executable=None, allow_silence=False):
+        self.allow_silence = allow_silence
         if not 1 <= max_seconds <= 60:
             raise ValueError("Capture duration must be between 1 and 60 seconds.")
         self.max_seconds = max_seconds
@@ -111,7 +112,7 @@ class PipeWireRecorder:
             if not pcm or len(pcm) % 2 or len(pcm) > limit:
                 raise VoiceError("PipeWire capture was empty, incomplete or too long.")
             samples = array("h", pcm)
-            if max(abs(value) for value in samples) < 64:
+            if not self.allow_silence and max(abs(value) for value in samples) < 64:
                 raise VoiceError("No audible input captured; no audio was saved.")
             return _wav(pcm)
 

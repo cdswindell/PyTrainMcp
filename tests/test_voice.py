@@ -394,3 +394,11 @@ def test_voice_banner_matches_actual_confirmation_policy(monkeypatch, capsys, op
     args = chat._parse_args(options, configure_parser=voice._voice_options)
     assert asyncio.run(voice._run(args)) == 0
     assert expected in capsys.readouterr().out
+
+
+def test_explicit_silence_capture_keeps_valid_audio():
+    def factory(**kwargs):
+        return FakeStream(**kwargs, silent=True)
+
+    recorder = voice.SoundDeviceRecorder(stream_factory=factory, allow_silence=True)
+    voice._validate_wav(asyncio.run(recorder.capture(AsyncMock(return_value=""))))

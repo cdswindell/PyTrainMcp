@@ -50,12 +50,28 @@ def load_corpus(folder):
     return result
 
 
-async def record(folder, condition, recorder, kind, read_line=bench.read_terminal_line):
-    folder.mkdir(parents=True, mode=0o700, exist_ok=False)
+async def record(
+    folder, condition, recorder, kind, read_line=bench.read_terminal_line, *, resume=False
+):
     entries = []
     cases = [(text, "speech", text) for text in SPEECH]
     cases += [(text, "silence" if condition == "quiet" else "noise", MARKER) for text in NO_SPEECH]
+    if resume:
+        load_corpus(folder)  # Validate all existing WAVs and explicit no-speech markers.
+        manifest = json.loads((folder / "manifest.json").read_text())
+        entries = manifest["samples"]
+        if manifest["capture"]["condition"] != condition or len(entries) > len(cases):
+            raise bench.VoiceError("Resume corpus condition or length does not match.")
+        for index, entry in enumerate(entries, 1):
+            _, sample_kind, expected = cases[index - 1]
+            if entry != dict(file=f"{index:02d}.wav", expected=expected, kind=sample_kind):
+                raise bench.VoiceError("Resume corpus does not match the expected phrase sequence.")
+        print(f"Resuming after {len(entries)} saved captures; files will not be overwritten.")
+    else:
+        folder.mkdir(parents=True, mode=0o700, exist_ok=False)
     for index, (instruction, sample_kind, expected) in enumerate(cases, 1):
+        if index <= len(entries):
+            continue
         label = "SAY" if sample_kind == "speech" else "DO NOT SPEAK OR READ THIS ALOUD"
         answer = await read_line(
             f"\n{index}/{len(cases)} {label}: {instruction}\nEnter to record (q quits): "
@@ -64,8 +80,13 @@ async def record(folder, condition, recorder, kind, read_line=bench.read_termina
             break
         if answer.strip():
             raise bench.VoiceError("Use Enter to record or q to finish.")
-        audio = await recorder.capture(lambda: read_line("Recording; Enter to stop: "))
-        bench._validate_wav(audio)
+        allow_silence = getattr(recorder, "allow_silence", False)
+        try:
+            recorder.allow_silence = sample_kind != "speech"
+            audio = await recorder.capture(lambda: read_line("Recording; Enter to stop: "))
+            bench._validate_wav(audio)
+        finally:
+            recorder.allow_silence = allow_silence
         name = f"{index:02d}.wav"
         bench._private_write(folder / name, audio)
         entries.append(dict(file=name, expected=expected, kind=sample_kind))
@@ -91,10 +112,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", type=Path, required=True)
     parser.add_argument("--condition", choices=("quiet", "layout-noise"), required=True)
+    parser.add_argument("--resume", action="store_true")
     args = parser.parse_args(argv)
     try:
         recorder, kind = select_recorder("auto")
-        complete = asyncio.run(record(args.corpus, args.condition, recorder, kind))
+        complete = asyncio.run(
+            record(args.corpus, args.condition, recorder, kind, resume=args.resume)
+        )
         if not complete:
             print("Partial corpus retained; automatic replay skipped.")
         return 0 if complete else 2
@@ -102,5 +126,7 @@ def main(argv=None):
         print("Stopped; saved samples retained.")
         return 130
     except Exception as exc:
-        print(f"Final validation failed: {type(exc).__name__}")
+        detail = str(exc) if isinstance(exc, bench.VoiceError) else type(exc).__name__
+        print(f"Final validation failed: {detail}")
+        print(f"Saved captures remain in {args.corpus}. Resume with --resume.")
         return 1

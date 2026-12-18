@@ -62,3 +62,35 @@ def test_separate_speech_and_non_speech_metrics():
     assert result["non_speech_outputs"] == [dict(file="2.wav", text="Ring the bell.")]
     report["trials"][-1]["text"] = ""
     assert score(report)["non_speech_nonempty_trials"] == 0
+
+
+def test_resume_preserves_saved_files_and_scopes_silence_permission(tmp_path):
+    folder = tmp_path / "corpus"
+    observed = []
+
+    class Recorder:
+        allow_silence = False
+
+        async def capture(self, stop):
+            observed.append(self.allow_silence)
+            if len(observed) == 14:
+                raise bench.VoiceError("Simulated capture failure")
+            await stop()
+            return _wav(b"\0\0" * 1600)
+
+    async def read(_):
+        return ""
+
+    recorder = Recorder()
+    with pytest.raises(bench.VoiceError, match="Simulated"):
+        asyncio.run(final.record(folder, "layout-noise", recorder, "fake", read))
+    assert observed == [False] * 12 + [True, True]
+    assert recorder.allow_silence is False
+    before = {p.name: p.read_bytes() for p in folder.glob("*.wav")}
+    assert len(before) == 13
+    observed.clear()
+    assert asyncio.run(final.record(folder, "layout-noise", recorder, "fake", read, resume=True))
+    assert observed == [True] * 3
+    assert recorder.allow_silence is False
+    assert all((folder / name).read_bytes() == data for name, data in before.items())
+    assert len(final.load_corpus(folder)) == 16

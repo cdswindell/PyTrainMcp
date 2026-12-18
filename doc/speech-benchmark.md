@@ -497,3 +497,19 @@ these test scores. Return both `results/vulkan-hint-study-TIMESTAMP.tar.gz`
 archives, including the raw recordings and logs. Partial corpora remain saved
 without automatic replay. Real Deck recording and result review are required
 before selecting the production no-speech behavior for the warm-worker pilot.
+
+No-speech capture correction: recorder audibility checks normally reject very
+quiet audio, which initially interrupted final-validation silence/noise samples.
+The recorder now exposes an explicit `allow_silence=False` option; final
+validation enables it only during the four labeled no-speech captures and restores
+the prior setting afterward. Speech captures and normal application recording
+retain the audibility check. Empty/incomplete/overflowed/overlong captures remain
+errors. Controlled capture errors now show their actual diagnostic text.
+
+The repair update installs verified recorder files and updates only their two
+entries in the kit hash manifest; all other asset checks remain enabled. It
+refuses unexpected local source edits. Re-run `record-final-speech.sh layout-noise`
+for a new corpus. Optional recovery of a partial corpus uses
+`bash record-final-speech.sh layout-noise corpora/deck-final-layout-noise-TIMESTAMP`;
+resume validates the saved WAVs, condition and phrase sequence and appends only
+remaining captures without overwriting completed recordings.

@@ -195,3 +195,14 @@ def test_cancel_during_spawn_stops_process_before_returning(monkeypatch):
         assert not processes[0].path.exists()
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("allow_silence", [False, True])
+def test_silence_requires_explicit_benchmark_opt_in(monkeypatch, allow_silence):
+    install_process(monkeypatch, data=b"\0\0" * 1600)
+    recorder = capture.PipeWireRecorder(executable="pw-record", allow_silence=allow_silence)
+    if allow_silence:
+        _validate_wav(asyncio.run(recorder.capture(AsyncMock(return_value=""))))
+    else:
+        with pytest.raises(VoiceError, match="No audible input"):
+            asyncio.run(recorder.capture(AsyncMock(return_value="")))
