@@ -111,12 +111,14 @@ def test_build_patch_is_valid_cpp(tmp_path):
     assert "description(dev));\n    ggml_backend_t" in result
 
 
-def test_native_server_lifecycle(tmp_path):
+@pytest.mark.parametrize("beam_size", [1, 3, 5])
+def test_native_server_lifecycle(tmp_path, beam_size):
     # A real child and loopback connection exercise readiness, upload and cleanup.
     import sys
 
     script = tmp_path / "native.py"
-    script.write_text("""
+    script.write_text(
+        """
 import json, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 port = int(sys.argv[sys.argv.index("--port") + 1])
@@ -134,12 +136,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b'{"text":"Stop all engines."}')
 HTTPServer(("127.0.0.1", port), Handler).serve_forever()
-""")
+""".replace(
+            "port = int", f"assert sys.argv[sys.argv.index('-bs') + 1] == '{beam_size}'\nport = int"
+        )
+    )
     # Executable shim keeps the production invocation intact on every test Python.
     shim = tmp_path / "server"
     shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
     shim.chmod(0o700)
-    server = v.Server(shim, tmp_path / "model", "cpu", tmp_path / "native.log", tmp_path)
+    server = v.Server(
+        shim, tmp_path / "model", "cpu", tmp_path / "native.log", tmp_path, beam_size=beam_size
+    )
     with server:
         assert server.load_seconds > 0
         assert server.request(b"RIFF test") == "Stop all engines."

@@ -371,3 +371,38 @@ transcription worker. End users would not need this kit, GitHub workflows or a
 compiler. The Ubuntu benchmark binary is not the final Flatpak packaging design.
 The separate manual native smoke workflow checks repeated inference using
 synthetic silence on Linux; it does not claim Deck GPU performance.
+
+### Vulkan beam-size follow-up
+
+After the initial Vulkan study, use `run-vulkan-beams.sh` in the same kit:
+
+```bash
+bash run-vulkan-beams.sh \
+  corpora/deck-quiet-20261218T184757Z \
+  corpora/deck-layout-noise-20261218T185821Z
+```
+
+The update reuses the existing verified native binary and cached GGML model.
+It measures Vulkan only: beam 1 reference, beam 3, beam 5, then beam 1 reference
+again. Each setting starts one persistent server, processes both corpora, and
+performs one warm-up and three shuffled timed repeats per corpus. Model loading
+and warm-up remain separate from steady inference latency. Threads stay at four,
+best-of at one, temperature zero with no fallback, English, no context, no VAD,
+and no flash attention. Beam 1 uses greedy decoding; beam 3/5 select native beam
+search. The binary, weights and recordings do not change.
+
+The final `comparison.json` includes raw accuracy/WER, number-normalized accuracy,
+changed transcript files, and start/end beam-1 timing drift. Normalization allows
+number words zero through ten versus digits; it does not repair brake/break,
+verbs, plurals, negations, or increase/decrease. Comparison rejects changed
+recordings, model/build/hardware/settings, missing candidates, or unequal repeat
+counts. Original CPU/Vulkan/faster-whisper JSON reports supplied in
+`vulkan-beam-reference/` are included as historical comparisons, after checking
+that recording hashes and expected text match. Performance drift is reported,
+not automatically corrected or used to select a configuration.
+
+Return `results/vulkan-beam-study-TIMESTAMP.tar.gz`. This includes the original
+reference reports and recordings, new per-beam logs/transcripts/timings, and the
+comparison. It excludes weights and credentials. No CPU baseline rerun, binary
+rebuild, production voice changes, cloud audio upload or layout command occurs.
+Keep the Deck awake, plugged in, and free of other GPU work for the comparison.

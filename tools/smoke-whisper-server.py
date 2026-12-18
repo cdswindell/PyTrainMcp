@@ -19,10 +19,13 @@ with tempfile.TemporaryDirectory() as directory:
     )
     urllib.request.urlretrieve(url, model)
     assert hashlib.sha256(model.read_bytes()).hexdigest() == dict(GGML_SMALL_EN.files)[model.name]
-    with Server(binary, model, "cpu", folder / "native.log", folder) as server:
-        for _ in range(2):
-            text = server.request(_wav(b"\0\0" * 16000))
-            assert isinstance(text, str)
-        print("Native CPU inference succeeded twice with one loaded model.")
-        print("GPU performance is not measured by this CPU smoke test.")
-    assert server.process.poll() is not None
+    for beam_size in (1, 3, 5):
+        with Server(
+            binary, model, "cpu", folder / f"native-b{beam_size}.log", folder, beam_size=beam_size
+        ) as server:
+            for _ in range(2):
+                text = server.request(_wav(b"\0\0" * 16000))
+                assert isinstance(text, str)
+            print(f"Native beam {beam_size} inference succeeded twice with one loaded model.")
+        assert server.process.poll() is not None
+    print("GPU performance is not measured by this CPU smoke test.")

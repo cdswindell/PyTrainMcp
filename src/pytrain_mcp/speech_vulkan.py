@@ -64,7 +64,10 @@ def multipart(audio):
 
 
 class Server:
-    def __init__(self, binary, model, mode, log, temporary):
+    def __init__(self, binary, model, mode, log, temporary, *, beam_size=1):
+        if type(beam_size) is not int or beam_size not in (1, 3, 5):
+            raise ValueError("Beam size must be 1, 3 or 5.")
+        self.beam_size = beam_size
         self.binary, self.model, self.mode = binary, model, mode
         self.log, self.temporary = log, temporary
         self.process = None
@@ -85,7 +88,7 @@ class Server:
             "-bo",
             "1",
             "-bs",
-            "1",
+            str(self.beam_size),
             "-l",
             "en",
             "-nf",
@@ -175,7 +178,8 @@ async def run(args):
     corpora = [(corpus, bench.load_corpus(corpus)) for corpus in args.corpora]
     args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
     reports = []
-    for mode in ("cpu", "vulkan"):
+    modes = ("cpu", "vulkan") if args.backend == "both" else (args.backend,)
+    for mode in modes:
         temporary = args.output / f"tmp-{mode}"
         temporary.mkdir(mode=0o700)
         with Server(
@@ -184,11 +188,13 @@ async def run(args):
             mode,
             args.output / f"{mode}.log",
             temporary.resolve(),
+            beam_size=args.beam_size,
         ) as server:
             for index, (corpus, samples) in enumerate(corpora, 1):
                 result = await bench.measure(samples, server, repeats=args.repeats)
                 result.update(
                     backend=f"whisper.cpp-{mode}",
+                    case=args.case,
                     corpus=str(corpus),
                     capture=capture_metadata(corpus),
                     samples=[
@@ -202,7 +208,7 @@ async def run(args):
                     host=platform.platform(),
                     settings=dict(
                         threads=4,
-                        beam_size=1,
+                        beam_size=args.beam_size,
                         best_of=1,
                         temperature=0,
                         flash_attention=False,
@@ -229,12 +235,40 @@ def main(argv=None):
     run_parser.add_argument("--native", type=Path, default=Path("whisper-vulkan"))
     run_parser.add_argument("--output", type=Path, required=True)
     run_parser.add_argument("--repeats", type=bench._positive, default=3)
+    run_parser.add_argument("-beam-size", "--beam-size", type=int, choices=(1, 3, 5), default=1)
+    run_parser.add_argument(
+        "-backend", "--backend", choices=("both", "cpu", "vulkan"), default="both"
+    )
+    run_parser.add_argument(
+        "-case",
+        "--case",
+        default="candidate",
+        choices=("reference-start", "candidate", "reference-end"),
+    )
+    compare = commands.add_parser("compare")
+    compare.add_argument("-output", "--output", type=Path, required=True)
+    compare.add_argument(
+        "-reference-dir", "--reference-dir", type=Path, default=Path("vulkan-beam-reference")
+    )
+    compare.add_argument("reports", type=Path, nargs="+")
     run_parser.add_argument("corpora", type=Path, nargs="+")
     args = parser.parse_args(argv)
     try:
         if args.mode == "check":
             _, build = check_binary(args.native)
             print("Verified native binary:", build["revision"])
+        elif args.mode == "compare":
+            from .speech_vulkan_compare import compare_reports
+
+            result = compare_reports(args.reports, args.reference_dir.glob("*.json"))
+            bench._private_write(args.output, bench._json_bytes(result))
+            for row in result["comparisons"]:
+                print(
+                    f"{row['condition']} {row['case']} beam {row['beam_size']}: "
+                    f"{row['median_seconds']:.3f}s; normalized accuracy "
+                    f"{row['number_normalized_match_fraction']:.0%}; "
+                    f"{len(row['changed_files'])} transcripts changed"
+                )
         elif args.mode == "prepare":
             changed = ensure_model(GGML_SMALL_EN, args.model_dir)
             print(
