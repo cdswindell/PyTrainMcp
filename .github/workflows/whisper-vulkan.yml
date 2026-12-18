@@ -1,0 +1,31 @@
+name: Whisper Vulkan benchmark binary
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: 96ec4d9823e9d0211944172da35f9f29134af990
+          path: vendor/whisper.cpp
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build build-essential libvulkan-dev glslc spirv-headers
+      - name: Build a portable Linux x86_64 server
+        run: bash tools/build-whisper-vulkan.sh vendor/whisper.cpp dist/whisper-vulkan
+      - name: Record dependency versions
+        run: dpkg-query -W > dist/whisper-vulkan/build-packages.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whisper-vulkan-linux-x86_64
+          path: dist/whisper-vulkan/
+          if-no-files-found: error
+          retention-days: 14
