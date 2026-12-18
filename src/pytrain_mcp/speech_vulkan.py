@@ -155,13 +155,24 @@ class Server:
         return await asyncio.to_thread(self.request, audio)
 
 
+def check_binary(native):
+    build = json.loads((native / "build-info.json").read_text())
+    binary = (native / "bin/whisper-server").resolve()
+    if hashlib.sha256(binary.read_bytes()).hexdigest() != build["binary_sha256"]:
+        raise ModelCacheError("Native binary checksum mismatch.")
+    result = subprocess.run([str(binary), "--help"], capture_output=True, timeout=15)
+    if result.returncode:
+        detail = result.stderr.decode(errors="replace")[:500]
+        raise ModelCacheError("Native binary could not launch: " + detail)
+    return binary, build
+
+
 async def run(args):
     if invalid_files(GGML_SMALL_EN, args.model_dir):
         raise ModelCacheError("GGML model missing/corrupt. Run prepare first.")
-    build = json.loads((args.native / "build-info.json").read_text())
-    binary = (args.native / "bin/whisper-server").resolve()
-    if hashlib.sha256(binary.read_bytes()).hexdigest() != build["binary_sha256"]:
-        raise ModelCacheError("Native binary checksum mismatch.")
+    binary, build = check_binary(args.native)
+    # Validate all inputs before starting either native backend.
+    corpora = [(corpus, bench.load_corpus(corpus)) for corpus in args.corpora]
     args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
     reports = []
     for mode in ("cpu", "vulkan"):
@@ -174,8 +185,7 @@ async def run(args):
             args.output / f"{mode}.log",
             temporary.resolve(),
         ) as server:
-            for index, corpus in enumerate(args.corpora, 1):
-                samples = bench.load_corpus(corpus)
+            for index, (corpus, samples) in enumerate(corpora, 1):
                 result = await bench.measure(samples, server, repeats=args.repeats)
                 result.update(
                     backend=f"whisper.cpp-{mode}",
@@ -210,6 +220,8 @@ async def run(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="mode", required=True)
+    check = commands.add_parser("check")
+    check.add_argument("--native", type=Path, default=Path("whisper-vulkan"))
     prepare = commands.add_parser("prepare")
     prepare.add_argument("--model-dir", type=Path, default=Path("models/ggml-small.en"))
     run_parser = commands.add_parser("run")
@@ -220,7 +232,10 @@ def main(argv=None):
     run_parser.add_argument("corpora", type=Path, nargs="+")
     args = parser.parse_args(argv)
     try:
-        if args.mode == "prepare":
+        if args.mode == "check":
+            _, build = check_binary(args.native)
+            print("Verified native binary:", build["revision"])
+        elif args.mode == "prepare":
             changed = ensure_model(GGML_SMALL_EN, args.model_dir)
             print(
                 "Downloaded verified GGML small.en."

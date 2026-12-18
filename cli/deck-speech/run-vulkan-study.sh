@@ -14,6 +14,8 @@ for corpus in "$@"; do
 done
 .venv/bin/python bundle-check.py verify
 umask 077
+.venv/bin/python speech-vulkan-study.py check
+mkdir -p results
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 output="results/vulkan-${stamp}"
 .venv/bin/python speech-vulkan-study.py prepare

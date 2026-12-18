@@ -108,3 +108,48 @@ def test_build_patch_is_valid_cpp(tmp_path):
     result = file.read_text()
     assert 'WHISPER_LOG_INFO("benchmark GPU: %s\\n",' in result
     assert "description(dev));\n    ggml_backend_t" in result
+
+
+def test_native_server_lifecycle(tmp_path):
+    # A real child and loopback connection exercise readiness, upload and cleanup.
+    import sys
+
+    script = tmp_path / "native.py"
+    script.write_text("""
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+port = int(sys.argv[sys.argv.index("--port") + 1])
+assert "-ng" in sys.argv and sys.argv[sys.argv.index("-bo") + 1] == "1"
+assert sys.argv[sys.argv.index("--host") + 1] == "127.0.0.1"
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{"status":"ok"}')
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        assert b'RIFF' in body and b'temperature_inc' in body
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{"text":"Stop all engines."}')
+HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+""")
+    # Executable shim keeps the production invocation intact on every test Python.
+    shim = tmp_path / "server"
+    shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
+    shim.chmod(0o700)
+    server = v.Server(shim, tmp_path / "model", "cpu", tmp_path / "native.log", tmp_path)
+    with server:
+        assert server.load_seconds > 0
+        assert server.request(b"RIFF test") == "Stop all engines."
+        assert server.process.poll() is None
+    assert server.process.poll() is not None
+
+
+def test_binary_checksum_precedes_execution(tmp_path):
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    (folder / "whisper-server").write_bytes(b"not executable")
+    (tmp_path / "build-info.json").write_text('{"binary_sha256":"wrong"}')
+    with pytest.raises(ModelCacheError, match="checksum"):
+        v.check_binary(tmp_path)
