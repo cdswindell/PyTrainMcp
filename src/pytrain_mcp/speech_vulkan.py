@@ -196,13 +196,22 @@ def read_prompt(path):
     return text
 
 
+def load_study_corpus(folder):
+    manifest = json.loads((folder / "manifest.json").read_text())
+    if manifest.get("study") == "final-horn-v1":
+        from .speech_final_validation import load_corpus
+
+        return load_corpus(folder)
+    return bench.load_corpus(folder)
+
+
 async def run(args):
     initial_prompt = read_prompt(args.prompt_file)
     if invalid_files(GGML_SMALL_EN, args.model_dir):
         raise ModelCacheError("GGML model missing/corrupt. Run prepare first.")
     binary, build = check_binary(args.native)
     # Validate all inputs before starting either native backend.
-    corpora = [(corpus, bench.load_corpus(corpus)) for corpus in args.corpora]
+    corpora = [(corpus, load_study_corpus(corpus)) for corpus in args.corpora]
     args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
     reports = []
     modes = ("cpu", "vulkan") if args.backend == "both" else (args.backend,)
@@ -307,6 +316,12 @@ def main(argv=None):
                     f"{row['number_normalized_match_fraction']:.0%}; "
                     f"{len(row['changed_files'])} transcripts changed"
                 )
+                if "non_speech_trials" in row:
+                    print(
+                        f"  Speech matches: {row['speech_match_fraction']:.0%}; "
+                        f"non-speech captures producing text: "
+                        f"{row['non_speech_nonempty_trials']}/{row['non_speech_trials']}"
+                    )
         elif args.mode == "prepare":
             changed = ensure_model(GGML_SMALL_EN, args.model_dir)
             print(

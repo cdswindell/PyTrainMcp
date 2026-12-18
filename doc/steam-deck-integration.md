@@ -144,3 +144,41 @@ comparison of OpenAI transcription with local recognition on actual Deck hardwar
 without changing command safety checks. An offline recognizer would need an
 explicit revision of the current API-key feature gate and a decision about
 unsupported commands that presently fall back to the model.
+
+## Authorized next stage: warm local transcription worker
+
+The beam-5 Vulkan/fixed-vocabulary study reached about 0.74 seconds median on
+fresh layout-noise recordings with 19/20 number-normalized matches. A final
+horn/whistle and explicit silence/noise-only study is pending operator recording
+and review. Complete that review before enabling a worker that can feed controls;
+no-speech hallucinations may require rejection before command interpretation.
+
+The next implementation uses one long-lived local transcriber on a background
+worker, warmed before push-to-talk is enabled. Extract production server lifecycle
+and request code from the benchmark rather than making PyCab depend on recording
+scripts, corpus scoring or study output files. Keep inference off the Qt thread,
+serialize utterances with a bounded queue, expose readiness/transcribing/error
+states, and discard stale or cancelled work. Audio stays in memory by default;
+the deferred opt-in feedback feature is the only planned path to retaining it
+with explicit permission.
+
+Use PyCab's existing public selection monitor and the shared session controller.
+Capture selection/generation at recording start; GUI selection changes cancel
+pending work. Marshal worker results and approval requests through queued Qt
+signals, preserving the current speed-increase approval policy and fresh target
+resolution. Borrow PyCab's PyTrain runtime and lifecycle; do not start a second
+layout connection. Teardown, suspend and resume must clean up capture/server work
+without delaying PyTrain shutdown or dispatching a late transcript.
+
+Local voice will need an explicit opt-in configuration separate from the earlier
+cloud `.env` gate. Local transcription/fast controls do not require an API key;
+cloud interpretation must remain explicitly configured, with no automatic audio
+upload or fallback. Unsupported local requests should explain the missing
+capability. This is an integration plan, not an implemented configuration change.
+
+Inspect the existing Deck two-pane focus/routing and Qt architecture before
+placing push-to-talk UI or selecting its button binding. The first pilot must
+leave Pi layouts unchanged. Flatpak packaging should build its own pinned Vulkan
+runtime/dependency closure and cache the model; the Ubuntu benchmark binary is
+not the distribution artifact. Roster-derived vocabulary and opt-in correction
+collection remain deferred features, as recorded in the roadmap.

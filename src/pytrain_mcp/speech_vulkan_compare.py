@@ -34,7 +34,7 @@ def score(report):
     observed = transcripts(report)
     if set(expected) != set(observed):
         raise ModelCacheError("Missing/extra recordings in beam report.")
-    return dict(
+    result = dict(
         number_normalized_match_fraction=sum(
             normalized(t["text"]) == expected[t["file"]] for t in report["trials"]
         )
@@ -45,6 +45,23 @@ def score(report):
             if values != {expected[name]}
         ],
     )
+
+    kinds = {s["file"]: s.get("kind", "speech") for s in samples(report)}
+    speech = [t for t in report["trials"] if kinds[t["file"]] == "speech"]
+    non_speech = [t for t in report["trials"] if kinds[t["file"]] != "speech"]
+    if non_speech:
+        result.update(
+            speech_match_fraction=sum(normalized(t["text"]) == expected[t["file"]] for t in speech)
+            / len(speech)
+            if speech
+            else None,
+            non_speech_trials=len(non_speech),
+            non_speech_nonempty_trials=sum(bool(t["text"].strip()) for t in non_speech),
+            non_speech_outputs=[
+                dict(file=t["file"], text=t["text"]) for t in non_speech if t["text"].strip()
+            ],
+        )
+    return result
 
 
 def compare_reports(paths, historical_paths=(), *, study="beam"):

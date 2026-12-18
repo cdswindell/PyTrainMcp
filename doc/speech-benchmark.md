@@ -464,3 +464,36 @@ reports. They exclude weights and credentials. There is no cloud transcription,
 production voice configuration change, or automatic selection of the hint.
 Fresh tests check generalization beyond the original clips; they are not a full
 silence/false-activation or live-control safety evaluation.
+
+### Final horn/whistle and no-speech check
+
+After extracting the final-test update into the existing kit, use the Deck's
+Desktop terminal:
+
+```bash
+bash record-final-speech.sh quiet
+bash record-final-speech.sh layout-noise
+```
+
+Keep the reduced microphone gain and normal holding distance. In each run, read
+12 horn/whistle/negation/ordinary-speech phrases, then explicitly record four
+no-speech captures at approximately 3 or 6 seconds. Do not read the no-speech
+instructions aloud. For quiet, stop layout sounds; for layout-noise, leave normal
+layout sounds running. Every capture starts and stops only on Enter.
+
+Each complete 16-clip corpus automatically runs the same beam-5 no-hint/hint/
+no-hint comparison. It reuses the fixed railway vocabulary, native binary and
+cached model. It sends no transcript to command interpretation or layout control.
+The explicit `final-horn-v1` manifest distinguishes speech, silence and noise;
+no-speech markers are converted to empty expected transcripts only by this
+study's loader. Generic corpora retain their nonempty-transcript requirement.
+
+`comparison.json` reports speech accuracy separately from the number of
+no-speech trials producing any nonempty text, retaining every such output for
+review. This measures transcription hallucinations, not actual false control
+submissions. Even non-command text or punctuation from silence is retained as a
+nonempty output. No VAD, silence gate or transcript repair is added to improve
+these test scores. Return both `results/vulkan-hint-study-TIMESTAMP.tar.gz`
+archives, including the raw recordings and logs. Partial corpora remain saved
+without automatic replay. Real Deck recording and result review are required
+before selecting the production no-speech behavior for the warm-worker pilot.

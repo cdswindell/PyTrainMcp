@@ -75,3 +75,37 @@ Next: wire an optional push-to-talk PyCab UI to this controller on a worker loop
 then pin/package it into the existing nogpio Flatpak and validate real Deck audio,
 focus, approvals and suspend/resume. No PyCab/Flatpak UI changes or local speech
 recognizer are included in the controller extraction.
+
+## Deferred: roster-derived speech vocabulary
+
+After the fixed railway-hint and fresh-recording studies, add runtime vocabulary
+hints using **unique words across all roster road names**, rather than appending
+every full road name or limiting the source to selected/recent engines. Deduplicate
+words case-insensitively across the complete roster, omit unknown/empty fields,
+and combine the result with the fixed railway vocabulary. Refresh when roster
+metadata changes and respect the recognizer's context budget. This is inference
+context, not model retraining or a replacement for live roster target resolution.
+
+User preference recorded: defer implementation for now; validate any later
+roster-derived hints on fresh engine-name recordings before production adoption.
+
+## Deferred: opt-in voice feedback
+
+Add an optional feedback flow for users to review the original transcript, supply
+a corrected transcript, and describe their intended command and target. Keep
+what was spoken distinct from what the user wanted the application to do. Where
+available, associate recognition settings, model/vocabulary version, and acoustic
+conditions with each example to help diagnose recurring failures.
+
+Feedback collection is off by default. Retaining a recording requires explicit
+user permission; users can submit text corrections without audio. Explain what
+is retained, provide review/deletion controls, and require explicit permission
+before uploading or sharing recordings or feedback. Do not silently retain the
+normal in-memory voice recordings, upload feedback, or use it for training.
+
+Use consented examples to evaluate vocabulary hints, new command wording and,
+if warranted, speech-model fine-tuning. Keep held-out speakers/recordings for
+regression checks, including noise, negations and increase/decrease distinctions.
+Submitting feedback must never execute or retry a layout command or bypass the
+shared session controller's target resolution and control checks. Implementation
+is deferred; this roadmap entry enables no collection or recording retention.
