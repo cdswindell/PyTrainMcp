@@ -17,12 +17,14 @@ class ModelSpec:
     revision: str
     files: tuple[tuple[str, str], ...]
 
+    weights_file: str = "model.bin"
+
     def provenance(self):
         return dict(
             repo=self.repo,
             revision=self.revision,
             files=dict(self.files),
-            weights_sha256=dict(self.files)["model.bin"],
+            weights_sha256=dict(self.files)[self.weights_file],
         )
 
 
@@ -80,3 +82,11 @@ def ensure_model(spec: ModelSpec, folder: Path, *, fetch=None):
     if remaining:
         raise ModelCacheError("Downloaded model failed verification: " + ", ".join(remaining))
     return True
+
+
+GGML_SMALL_EN = ModelSpec(
+    "ggerganov/whisper.cpp",
+    "5359861c739e955e79d9a303bcbc70fb988958b1",
+    (("ggml-small.en.bin", "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d"),),
+    weights_file="ggml-small.en.bin",
+)

@@ -314,3 +314,52 @@ recognition behavior. If the selected file hashes change, only those files are
 refreshed. Deleting the cache naturally requires fetching the removed files again.
 The earlier model-comparison helper still lets the Hub check its local cache;
 the new speed-study preparation adds this fully local verification path.
+
+## Steam Deck whisper.cpp Vulkan comparison
+
+`run-vulkan-study.sh` compares a fresh faster-whisper CPU baseline with
+whisper.cpp CPU and Vulkan, using the same two corpus directories. Run from the
+existing Deck kit after unpacking the Vulkan update there:
+
+```bash
+bash run-vulkan-study.sh \
+  corpora/deck-quiet-20261218T184757Z \
+  corpora/deck-layout-noise-20261218T185821Z
+```
+
+SSH is fine. Keep the Deck awake, plugged in, and free of games or other GPU work.
+No microphone or layout connection is used. Recordings remain on the Deck;
+transcription uses a loopback server with HTTP proxies disabled. The result
+`results/vulkan-study-TIMESTAMP.tar.gz` contains recordings, transcripts, timings,
+model/build provenance and native logs, but no model weights or API keys.
+
+The pinned whisper.cpp v1.9.6 Linux x86_64 binary is built by the manually invoked
+`Whisper Vulkan benchmark binary` GitHub workflow. It uses the Deck's existing
+Vulkan loader/driver; no SteamOS package installation or read-only filesystem
+changes are required. The Ubuntu 24.04 build needs compatible glibc (2.39 or newer);
+loader errors are a failed prerequisite, never a performance result. The binary's
+SHA-256 is checked before launch. A small logging patch records the selected GPU
+description; Vulkan results require an explicitly selected Vulkan backend and an
+AMD/RADV device, and reject software adapters. Native logs are retained on failure.
+
+The GGML small.en file is a separate, pinned ~465 MiB download because the existing
+CTranslate2 `model.bin` has an incompatible format. Valid cached files require no
+Hub request; only missing or corrupt files are fetched. Upstream model changes do
+not silently replace the pin.
+
+Each native mode loads once, then runs both corpora with one warm-up per corpus
+and three shuffled measured repeats. Loading (including initial GPU setup) and
+warm-up are separate from steady transcription latency. Both native modes use
+four CPU threads, English, greedy decoding/best-of 1, temperature zero without
+fallback, no preceding transcript context, no VAD, and no flash attention.
+CPU mode explicitly disables GPU use. Faster-whisper remains CPU int8/beam 1;
+whisper.cpp uses GGML weights, so precision and implementation differ. Compare
+CPU versus Vulkan within whisper.cpp to isolate the GPU effect, and compare both
+against faster-whisper to decide whether switching runtime helps the application.
+
+Review every mismatch, especially brake/horn wording, negations and speed changes.
+Raw exact-match/WER metrics ignore case and punctuation, but do not silently
+correct recognition errors. Preserve transcripts for number-word normalization
+and semantic review alongside median/p95 latency. A faster configuration is not
+accepted automatically. The benchmark does not change the production transcriber
+or shared session-controller safety checks.
