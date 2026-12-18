@@ -93,3 +93,21 @@ voice behavior remain unchanged. The pilot's wheels/source are distinct from an
 installable Flatpak: release packaging must pin both packages and nogpio 2.20.1,
 provide Vulkan/Qt audio runtime libraries and microphone permissions, and validate
 real grip input, microphone operation and suspend/resume in the sandbox.
+
+## Private Deck pilot
+
+The temporary `PyCabLocalVoicePilot.zip` bundle installs local MCP and PyCab
+no-GPIO wheels into its own virtual environment. It reuses the verified native
+Vulkan binary, small.en model, and vocabulary in `~/Downloads/PyTrainSpeechDeck`;
+it does not replace the installed Flatpak or require publishing MCP to PyPI.
+
+Extract the bundle in Downloads and run `bash run-pycab-voice-pilot.sh` inside
+its folder. To enable optional cloud text interpretation, copy your existing
+`.env` into that folder or pass its full path as the launcher's single argument.
+Audio is transcribed locally. The first launch downloads Python dependencies.
+Set `PYCAB_SPEECH_KIT` if your existing benchmark kit has a different location.
+
+L4/R4 hold-to-talk controls and the touch/F8 alternatives use the focused pane.
+L5/R5 retain engineer/tower chatter. Native volume buttons require the separate
+one-time Deck permissions setup described in the bundled PyCab volume guide;
+the voice launcher never installs host permissions automatically.

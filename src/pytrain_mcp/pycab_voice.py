@@ -339,6 +339,8 @@ class LocalVoiceWorker:
                 self._approval.set_result(False)
             if self._session is not None:
                 asyncio.create_task(self._session.cancel())
+            if self._processing is None and self._ready and not self._closed:
+                self.emit("state", message="Hold to talk", ready=True)
 
         if self._loop is not None:
             try:

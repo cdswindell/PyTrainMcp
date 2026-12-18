@@ -226,3 +226,47 @@ def test_close_interrupts_startup_without_publishing_ready():
     assert transcriber.closed
     while not events.empty():
         assert events.get_nowait().get("ready") is not True
+
+
+def test_cancelled_capture_reopens_worker_without_accepting_its_old_ticket():
+    events = Queue()
+    transcriber = SimpleNamespace(
+        start=AsyncMock(),
+        aclose=AsyncMock(),
+        transcribe=AsyncMock(return_value="Ring the bell once."),
+    )
+    session = SimpleNamespace(
+        state=SimpleNamespace(generation=0),
+        close=AsyncMock(),
+        submit=AsyncMock(return_value=SimpleNamespace(text="Queued.")),
+        cancel=AsyncMock(),
+    )
+
+    async def factory(_approve):
+        return session
+
+    worker = LocalVoiceWorker(
+        None,
+        None,
+        Monitor(),
+        events.put,
+        transcriber_factory=lambda: transcriber,
+        session_factory=factory,
+    )
+    worker.start()
+    try:
+        next_event(events, "state", lambda e: e.get("ready"))
+        old_ticket = worker.begin()
+        worker.cancel()
+        next_event(events, "state", lambda e: e.get("ready"))
+        new_ticket = worker.begin()
+        assert new_ticket is not None and new_ticket != old_ticket
+        worker.submit(old_ticket, b"discard")
+        worker.submit(new_ticket, b"current")
+        next_event(events, "message")
+        next_event(events, "state", lambda e: e.get("ready"))
+        transcriber.transcribe.assert_awaited_once_with(b"current")
+    finally:
+        worker.close()
+        worker._thread.join(timeout=4)
+    assert not worker._thread.is_alive()
