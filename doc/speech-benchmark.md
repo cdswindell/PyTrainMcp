@@ -210,3 +210,39 @@ Copy those archives back to the Mac for comparison. They contain private audio;
 there is no OpenAI request or API-key requirement. Inspect target/action/number
 errors and preserved negations/questions, not just aggregate word-error rate.
 The fresh quiet/noisy sets are the held-out test of the tuning decision.
+
+## Larger local model: base.en versus small.en on the Deck
+
+With the reduced-gain quiet/noisy recordings already saved, use
+`run-model-comparison.sh` from `cli/deck-speech/` in the existing kit's root.
+Give it the two relative corpus paths. It compares `base.en` with `small.en`
+using CPU int8, four threads, beam 1 and three timed repeats on identical files.
+There is no microphone capture or cloud transcription. Keep the Deck plugged
+in and close other CPU-intensive applications during the run.
+
+The script downloads the official
+[small.en CTranslate2 model](https://huggingface.co/Systran/faster-whisper-small.en)
+once (approximately 465 MiB), using pinned revision
+`d1d751a5f8271d482d14ca55d9e2deeebbae577f`. It records the downloaded weights'
+SHA-256 and source revision in a separate JSON file. No authentication token is
+used. Download time is outside the inference benchmark. Each model's first
+transcription is separately reported as warm-up and excluded from median/p95.
+Initialization is also separate; no claim about a cold OS cache is made.
+
+For the reduced-gain sets collected in this study:
+
+```bash
+cd "$HOME/Downloads/PyTrainSpeechDeck"
+bash run-model-comparison.sh \
+  corpora/deck-quiet-20261218T184757Z \
+  corpora/deck-layout-noise-20261218T185821Z
+```
+
+Each corpus produces a new base report and a new small report, rather than
+comparing against base timing from a different day. At completion, the script
+prints a `results/model-study-*.tar.gz` path. This archive contains the input
+corpora, all four JSON reports and the model provenance file, but not the model
+weights. Copy it to the Mac for accuracy/speed analysis. It contains private
+audio. No new recordings, package upgrades or changes to the PyCab Flatpak are
+needed. The larger model's benefit and latency must be measured on the Deck;
+its name alone does not establish better command recognition.

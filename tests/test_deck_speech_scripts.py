@@ -14,7 +14,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "cli" / "deck-speech"
 
 @pytest.fixture
 def kit(tmp_path):
-    for name in ("run-accuracy.sh", "record-validation.sh"):
+    for name in ("run-accuracy.sh", "record-validation.sh", "run-model-comparison.sh"):
         shutil.copyfile(SCRIPTS / name, tmp_path / name)
     binary = tmp_path / ".venv" / "bin" / "python"
     binary.parent.mkdir(parents=True)
@@ -22,11 +22,25 @@ def kit(tmp_path):
         f"#!{sys.executable}\n"
         + """import json
 import sys
+import types
+import os
 from pathlib import Path
 args = sys.argv[1:]
 with Path("calls.jsonl").open("a") as stream:
     stream.write(json.dumps(args) + "\\n")
+if args and args[0] == "-":
+    def fetch(**kwargs):
+        serializable = dict(kwargs, local_dir=str(kwargs["local_dir"]))
+        Path("download.json").write_text(json.dumps(serializable))
+        folder = Path(kwargs["local_dir"])
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "model.bin").write_bytes(b"fixture-model")
+    sys.modules["huggingface_hub"] = types.SimpleNamespace(snapshot_download=fetch)
+    sys.argv = args
+    exec(compile(sys.stdin.read(), "download-helper", "exec"), {"__name__": "__main__"})
 if "-output" in args:
+    if os.environ.get("PYTRAIN_TEST_FAIL_MODEL") and "models/small.en" in args:
+        raise SystemExit(1)
     Path(args[args.index("-output") + 1]).write_text("{}")
 """
     )
@@ -34,6 +48,7 @@ if "-output" in args:
     folder = tmp_path / "corpora" / "noisy"
     folder.mkdir(parents=True)
     (folder / "01.wav").write_bytes(b"fixture")
+    (folder / "manifest.json").write_text('{"version": 1}')
     return tmp_path
 
 
@@ -83,3 +98,54 @@ def test_recording_is_explicit_and_labels_new_dataset(kit, condition):
 def test_script_rejects_unintended_paths_before_running_backend(kit):
     result, calls = run(kit, "run-accuracy.sh", "/tmp")
     assert result.returncode == 2 and not calls
+
+
+def test_model_comparison_preserves_settings_and_packages_every_report(kit):
+    second = kit / "corpora" / "quiet"
+    second.mkdir()
+    (second / "manifest.json").write_text('{"version": 1}')
+    result, calls = run(kit, "run-model-comparison.sh", "corpora/quiet", "corpora/noisy")
+    assert result.returncode == 0, result.stderr
+    assert calls[0] == ["bundle-check.py", "verify"]
+    assert calls[1][0] == "-"
+    benchmarks = calls[2:]
+    assert len(benchmarks) == 4
+    for index, corpus in enumerate(("corpora/quiet", "corpora/noisy")):
+        for offset, model in enumerate(("models/base.en", "models/small.en")):
+            args = benchmarks[index * 2 + offset]
+            for flag, value in (
+                ("-corpus", corpus),
+                ("-whisper-model", model),
+                ("-backend", "faster-whisper"),
+                ("-threads", "4"),
+                ("-repeats", "3"),
+                ("-whisper-beam-size", "1"),
+            ):
+                assert args[args.index(flag) + 1] == value
+    download = json.loads((kit / "download.json").read_text())
+    assert download["repo_id"] == "Systran/faster-whisper-small.en"
+    assert download["revision"] == "d1d751a5f8271d482d14ca55d9e2deeebbae577f"
+    assert download["token"] is False
+    provenance = list((kit / "results").glob("small-en-source-*.json"))
+    assert len(provenance) == 1
+    assert len(json.loads(provenance[0].read_text())["weights_sha256"]) == 64
+    archives = list((kit / "results").glob("model-study-*.tar.gz"))
+    assert len(archives) == 1
+    with tarfile.open(archives[0]) as archive:
+        for args in benchmarks:
+            assert archive.getmember(args[args.index("-output") + 1]).isfile()
+        assert archive.getmember("results/" + provenance[0].name).isfile()
+        assert archive.getmember("corpora/noisy/01.wav").isfile()
+
+
+def test_model_comparison_rejects_missing_inputs_before_download(kit):
+    result, calls = run(kit, "run-model-comparison.sh", "corpora/not-found")
+    assert result.returncode == 2 and not calls
+
+
+def test_failed_model_run_does_not_package_a_success_archive(kit, monkeypatch):
+    monkeypatch.setenv("PYTRAIN_TEST_FAIL_MODEL", "1")
+    result, calls = run(kit, "run-model-comparison.sh", "corpora/noisy")
+    assert result.returncode == 1
+    assert not list((kit / "results").glob("model-study-*.tar.gz"))
+    assert len(calls) == 4
