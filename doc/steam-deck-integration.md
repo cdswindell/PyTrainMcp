@@ -182,3 +182,15 @@ leave Pi layouts unchanged. Flatpak packaging should build its own pinned Vulkan
 runtime/dependency closure and cache the model; the Ubuntu benchmark binary is
 not the distribution artifact. Roster-derived vocabulary and opt-in correction
 collection remain deferred features, as recorded in the roadmap.
+
+## Implemented source pilot
+
+The local worker and optional PyCab-Qt adapter are now implemented. See
+[local voice worker](local-voice-worker.md) for configuration, ownership, L4/R4
+push-to-talk, roster-word API requirements and optional `.env`-gated OpenAI text
+fallback. This explicit local mode supersedes the earlier cloud-only feature gate
+for the pilot; normal PyCab and the standalone console gates are unchanged.
+The earlier pending final horn/no-speech review is complete: both hinted final
+sets recognized all 12 spoken phrases; no-speech annotation rejection is now
+part of the production adapter. Flatpak packaging and hardware integration
+validation remain separate from source/unit/native-Qt validation.

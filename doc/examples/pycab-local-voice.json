@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "native_dir": "/home/deck/Downloads/PyTrainSpeechDeck/whisper-vulkan",
+  "model_dir": "/home/deck/Downloads/PyTrainSpeechDeck/models/ggml-small.en",
+  "vocabulary_file": "/home/deck/Downloads/PyTrainSpeechDeck/railway-vocabulary.txt",
+  "roster_vocabulary": true,
+  "cloud_env_file": ".env"
+}

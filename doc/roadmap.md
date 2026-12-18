@@ -109,3 +109,12 @@ regression checks, including noise, negations and increase/decrease distinctions
 Submitting feedback must never execute or retry a layout command or bypass the
 shared session controller's target resolution and control checks. Implementation
 is deferred; this roadmap entry enables no collection or recording retention.
+
+## Local voice pilot update
+
+The runtime roster-vocabulary option is now included in the warm-worker pilot,
+using `ComponentState.road_name_words()` from PyTrain/pytrain-ogr-nogpio 2.20.1.
+This supersedes the earlier deferral of that implementation. All five scopes
+are queried and words deduplicated; bounded context and the fixed-only comparison
+option are documented in [local voice worker](local-voice-worker.md). Opt-in
+correction/audio feedback collection remains deferred and is not enabled.

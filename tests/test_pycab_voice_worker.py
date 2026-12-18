@@ -1,0 +1,228 @@
+"""Warm worker serializes utterances, rejects stale targets and owns teardown."""
+
+import asyncio
+from dataclasses import dataclass
+from queue import Empty, Queue
+from threading import Event
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from pytrain_mcp.pycab_voice import LocalVoiceWorker
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    scope: str = "ENGINE"
+    tmcc_id: int = 737
+    revision: int = 0
+
+
+class Monitor:
+    current = Snapshot()
+
+
+def next_event(events, kind, predicate=lambda _e: True):
+    seen = []
+    for _ in range(20):
+        try:
+            value = events.get(timeout=4)
+        except Empty:
+            raise AssertionError(f"Missing {kind}; received {seen}") from None
+        seen.append(value)
+        if value["kind"] == kind and predicate(value):
+            return value
+    raise AssertionError("Expected worker event was not delivered")
+
+
+def test_warm_once_and_no_speech_does_not_reach_session():
+    events = Queue()
+    transcriber = SimpleNamespace(
+        start=AsyncMock(),
+        aclose=AsyncMock(),
+        transcribe=AsyncMock(side_effect=["Ring the bell once.", "[BLANK_AUDIO]"]),
+    )
+    session = SimpleNamespace(
+        state=SimpleNamespace(generation=0),
+        close=AsyncMock(),
+        submit=AsyncMock(return_value=SimpleNamespace(text="Bell queued.")),
+        cancel=AsyncMock(),
+    )
+
+    async def factory(_approve):
+        return session
+
+    worker = LocalVoiceWorker(
+        None,
+        None,
+        Monitor(),
+        events.put,
+        transcriber_factory=lambda: transcriber,
+        session_factory=factory,
+    )
+    worker.start()
+    try:
+        next_event(events, "state", lambda e: e.get("ready"))
+        ticket = worker.begin()
+        assert ticket is not None and worker.begin() is None
+        worker.submit(ticket, b"first")
+        worker.submit(ticket, b"duplicate")
+        next_event(events, "message", lambda e: e["message"] == "Bell queued.")
+        next_event(events, "state", lambda e: e.get("ready"))
+        worker.submit(worker.begin(), b"second")
+        next_event(events, "message", lambda e: "No speech" in e["message"])
+        next_event(events, "state", lambda e: e.get("ready"))
+        assert transcriber.start.await_count == 1
+        assert transcriber.transcribe.await_count == 2
+        assert session.submit.await_count == 1
+        assert session.submit.call_args.kwargs["expected_generation"] == 0
+    finally:
+        worker.close()
+        worker._thread.join(timeout=4)
+    assert not worker._thread.is_alive()
+    assert transcriber.aclose.await_count == 1
+    assert session.close.await_count == 1
+
+
+def test_target_change_during_inference_discards_transcript():
+    events, entered, release = Queue(), Event(), Event()
+    monitor = Monitor()
+
+    async def transcribe(_audio):
+        entered.set()
+        await asyncio.to_thread(release.wait, 3)
+        return "Start engine 737."
+
+    transcriber = SimpleNamespace(start=AsyncMock(), aclose=AsyncMock(), transcribe=transcribe)
+    session = SimpleNamespace(
+        state=SimpleNamespace(generation=0),
+        close=AsyncMock(),
+        submit=AsyncMock(),
+        cancel=AsyncMock(),
+    )
+
+    async def factory(_approve):
+        return session
+
+    worker = LocalVoiceWorker(
+        None,
+        None,
+        monitor,
+        events.put,
+        transcriber_factory=lambda: transcriber,
+        session_factory=factory,
+    )
+    worker.start()
+    try:
+        next_event(events, "state", lambda e: e.get("ready"))
+        worker.submit(worker.begin(), b"audio")
+        assert entered.wait(3)
+        monitor.current = Snapshot(tmcc_id=88, revision=1)
+        release.set()
+        next_event(events, "state", lambda e: e.get("ready"))
+        assert session.submit.await_count == 0
+    finally:
+        release.set()
+        worker.close()
+        worker._thread.join(timeout=4)
+    assert not worker._thread.is_alive()
+
+
+def test_real_session_follows_named_target_and_preserves_speed_approval(monkeypatch):
+    from concurrent.futures import Future
+
+    from pytrain_mcp import pycab_voice
+    from pytrain_mcp.demo import DemoBackend
+    from pytrain_mcp.server import create_server
+
+    class AutoMonitor(Monitor):
+        def __init__(self):
+            self.current = Snapshot(scope="ENGINE", tmcc_id=60, revision=0)
+            self.callback = None
+
+        def subscribe(self, callback):
+            self.callback = callback
+            return lambda: setattr(self, "callback", None)
+
+        def request_selection(self, scope, address):
+            future = Future()
+
+            def commit():
+                self.current = Snapshot(scope, address, self.current.revision + 1)
+                self.callback(self.current)
+                future.set_result(self.current)
+
+            asyncio.get_running_loop().call_soon(commit)
+            return future
+
+    backend = DemoBackend()
+    monkeypatch.setattr(
+        pycab_voice,
+        "create_attached_server",
+        lambda _runtime, **_kwargs: create_server(backend, write=True, demo=True),
+    )
+    events = Queue()
+    observed = []
+
+    def publish(event):
+        observed.append(event)
+        events.put(event)
+
+    transcriber = SimpleNamespace(
+        start=AsyncMock(),
+        aclose=AsyncMock(),
+        transcribe=AsyncMock(side_effect=["start engine 737", "set speed to 50"]),
+    )
+    worker = LocalVoiceWorker(
+        None, object(), AutoMonitor(), publish, transcriber_factory=lambda: transcriber
+    )
+    worker.start()
+    try:
+        next_event(events, "state", lambda e: e.get("ready"))
+        worker.submit(worker.begin(), b"startup")
+        next_event(events, "message")
+        next_event(events, "state", lambda e: e.get("ready"))
+        assert backend.events[-1]["tmcc_id"] == 737
+        assert worker.monitor.current.tmcc_id == 737
+        assert not any(e["kind"] == "approval" for e in observed)
+        before = len(backend.events)
+        worker.submit(worker.begin(), b"increase")
+        approval = next_event(events, "approval")
+        assert len(backend.events) == before
+        worker.approve(approval["request_id"], False)
+        next_event(events, "message")
+        next_event(events, "state", lambda e: e.get("ready"))
+        assert len(backend.events) == before
+    finally:
+        worker.close()
+        worker._thread.join(timeout=4)
+    assert not worker._thread.is_alive()
+
+
+def test_close_interrupts_startup_without_publishing_ready():
+    events, entered, released = Queue(), Event(), Event()
+
+    class Transcriber:
+        closed = False
+
+        async def start(self):
+            entered.set()
+            await asyncio.to_thread(released.wait, 3)
+
+        def cancel_startup(self):
+            released.set()
+
+        async def aclose(self):
+            self.closed = True
+
+    transcriber = Transcriber()
+    worker = LocalVoiceWorker(
+        None, None, Monitor(), events.put, transcriber_factory=lambda: transcriber
+    )
+    worker.start()
+    assert entered.wait(3)
+    worker.close()
+    worker._thread.join(timeout=4)
+    assert not worker._thread.is_alive()
+    assert transcriber.closed
+    while not events.empty():
+        assert events.get_nowait().get("ready") is not True

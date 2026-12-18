@@ -1,0 +1,371 @@
+"""Thread-owned local voice session borrowing PyCab's runtime and selection monitor."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from threading import Lock, Thread
+
+from mcp import Client
+
+from .ai import AIError, CommandInterpreter
+from .ai.approval import ControlApprovalPolicy
+from .local_voice import LocalVoiceConfig, LocalWhisperTranscriber, speech_text
+from .pycab_selection import PyCabSelectionBridge
+from .server import create_attached_server
+from .services import MCPServices
+from .session import SessionController
+
+log = logging.getLogger(__name__)
+
+
+class LocalOnlyProvider:
+    def session(self, *_):
+        raise AIError(
+            "Local voice did not recognize that request. Cloud interpretation is disabled."
+        )
+
+
+async def configured_provider(config, publish):
+    """Opt-in text interpretation only; never upload audio or retry a control."""
+    if config is None or config.cloud_env_file is None:
+        return LocalOnlyProvider(), None
+    sdk = None
+    try:
+        from dotenv import dotenv_values
+        from openai import AsyncOpenAI
+
+        from .ai.providers.openai import DEFAULT_MODEL, OpenAIProvider
+        from .feature_config import read_voice_feature_config
+
+        credentials = read_voice_feature_config(config.cloud_env_file)
+        if not credentials.configured:
+            raise AIError("Cloud credentials are not configured.")
+        values = dotenv_values(config.cloud_env_file, interpolate=False)
+        model = config.cloud_model or values.get("PYTRAIN_MCP_MODEL") or DEFAULT_MODEL
+        sdk = AsyncOpenAI(api_key=credentials.api_key, timeout=30, max_retries=0)
+        provider = OpenAIProvider(model=model, client=sdk)
+        await provider.check_model()
+        publish("message", message="Cloud text interpretation is enabled; speech stays local.")
+        return provider, sdk
+    except Exception:
+        if sdk is not None:
+            await sdk.close()
+        publish(
+            "message", message="Cloud interpretation unavailable; local commands remain enabled."
+        )
+        return LocalOnlyProvider(), None
+
+
+class LocalVoiceWorker:
+    """One worker/server and one in-flight utterance, with stale-selection rejection.
+
+    Public methods return immediately on the GUI thread. Callbacks run on the
+    worker and must marshal to Qt. No audio is retained after processing.
+    """
+
+    def __init__(
+        self,
+        config_path,
+        runtime,
+        monitor,
+        publish,
+        *,
+        transcriber_factory=None,
+        session_factory=None,
+    ):
+        self.config_path, self.runtime, self.monitor = config_path, runtime, monitor
+        self.publish = publish
+        self.transcriber_factory = transcriber_factory
+        self.session_factory = session_factory
+        self._lock = Lock()
+        self._ready = False
+        self._busy = False
+        self._submitted = False
+        self._closed = False
+        self._epoch = 0
+        self._ticket = None
+        self._loop = None
+        self._stop = None
+        self._session = None
+        self._processing = None
+        self._approval = None
+        self._approval_id = 0
+        self._thread = None
+        self._unsubscribe = None
+
+    def emit(self, kind, **values):
+        try:
+            self.publish(dict(kind=kind, **values))
+        except Exception:
+            log.warning("Voice event delivery failed; continuing cleanup.")
+
+    def start(self):
+        if self._thread is not None:
+            raise RuntimeError("Voice worker already started.")
+        self._thread = Thread(target=self._run, name="PyCab local voice", daemon=True)
+        self._thread.start()
+
+    def _run(self):
+        try:
+            asyncio.run(self._serve())
+        except Exception as exc:
+            self.emit(
+                "error",
+                message=str(exc)
+                if isinstance(exc, AIError)
+                else "Local voice failed; check its configuration and native installation.",
+            )
+        finally:
+            with self._lock:
+                self._ready = False
+                self._busy = False
+            if self._unsubscribe is not None:
+                try:
+                    self._unsubscribe()
+                except Exception:
+                    log.warning("Voice selection unsubscribe failed; retained for retry.")
+                else:
+                    self._unsubscribe = None
+
+    async def _serve(self):
+        self._loop = asyncio.get_running_loop()
+        self._stop = asyncio.Event()
+        config = None if self.transcriber_factory else LocalVoiceConfig.read(self.config_path)
+        transcriber = (
+            self.transcriber_factory()
+            if self.transcriber_factory
+            else LocalWhisperTranscriber(config)
+        )
+        self._transcriber = transcriber
+        sdk = None
+        bridge = None
+        try:
+            if self._closed:
+                return
+            self.emit("state", message="Warming local speech model…", ready=False)
+            await transcriber.start()
+            if self._closed:
+                return
+            if self.session_factory is not None:
+                self._session = await self.session_factory(self._ask_approval)
+                try:
+                    await self._ready_loop(transcriber)
+                finally:
+                    await self._session.close()
+            else:
+                provider, sdk = await configured_provider(config, self.emit)
+                if self._closed:
+                    return
+                async with Client(create_attached_server(self.runtime, write=True)) as client:
+                    services = MCPServices(client)
+                    policy = ControlApprovalPolicy(
+                        preview_speed=services.preview_speed, request_approval=self._ask_approval
+                    )
+
+                    async def approve(invocation):
+                        if not self._valid():
+                            return False
+                        return await policy(invocation)
+
+                    bridge = PyCabSelectionBridge(self.monitor, on_external_selection=self.cancel)
+
+                    async def select(context):
+                        with self._lock:
+                            epoch = self._epoch
+                        committed = await bridge.request_selection(context)
+                        with self._lock:
+                            if self._closed or epoch != self._epoch:
+                                raise asyncio.CancelledError
+                            self._ticket = (epoch, self.monitor.current)
+                        return committed
+
+                    interpreter = CommandInterpreter(
+                        client,
+                        provider,
+                        write=True,
+                        approve=approve,
+                        fast_controls=True,
+                        remember_control_target=True,
+                        history_turns=6,
+                    )
+                    self._session = SessionController(
+                        interpreter,
+                        request_selection=select,
+                        follow_control_target=True,
+                    )
+                    await bridge.attach(self._session)
+                    try:
+                        await self._ready_loop(transcriber)
+                    finally:
+                        for cleanup in (self._session.close, bridge.close):
+                            try:
+                                await cleanup()
+                            except Exception:
+                                log.warning("Voice session cleanup failed; continuing teardown.")
+                        self._session = None
+        finally:
+            if sdk is not None:
+                try:
+                    await sdk.close()
+                except Exception:
+                    log.warning("Cloud client cleanup failed; local teardown continues.")
+            if self._processing is not None:
+                # Invalidate first; stopping the server releases any pending inference.
+                with self._lock:
+                    self._epoch += 1
+                processing = self._processing
+                try:
+                    await transcriber.aclose()
+                except Exception:
+                    log.warning("Speech server cleanup failed; continuing request cancellation.")
+                if processing is not None:
+                    processing.cancel()
+                    await asyncio.gather(processing, return_exceptions=True)
+            else:
+                await transcriber.aclose()
+
+    async def _ready_loop(self, transcriber):
+        self._transcriber = transcriber
+        with self._lock:
+            if self._closed:
+                return
+            self._ready = True
+        self.emit("state", message="Hold to talk", ready=True)
+        await self._stop.wait()
+
+    def begin(self):
+        with self._lock:
+            if not self._ready or self._busy or self._closed:
+                return None
+            self._epoch += 1
+            self._ticket = (self._epoch, self.monitor.current)
+            self._busy = True
+            self._submitted = False
+            return self._ticket
+
+    def _valid(self, ticket=None):
+        with self._lock:
+            ticket = self._ticket if ticket is None else ticket
+            return (
+                not self._closed
+                and self._busy
+                and ticket is not None
+                and ticket == self._ticket
+                and ticket[0] == self._epoch
+                and ticket[1] == self.monitor.current
+            )
+
+    def submit(self, ticket, audio):
+        if not self._valid(ticket):
+            return
+        with self._lock:
+            if self._submitted or self._closed or ticket != self._ticket:
+                return
+            self._submitted = True
+        self._loop.call_soon_threadsafe(self._schedule, ticket, audio)
+
+    def _schedule(self, ticket, audio):
+        if not self._valid(ticket):
+            return
+        self._processing = asyncio.create_task(self._process(ticket, audio))
+
+    async def _process(self, ticket, audio):
+        try:
+            generation = self._session.state.generation
+            self.emit("state", message="Transcribing…", ready=False)
+            text = speech_text(await self._transcriber.transcribe(audio))
+            if not self._valid(ticket):
+                return
+            if not text:
+                self.emit("message", message="No speech detected.")
+                return
+            self.emit("transcript", message=text)
+            response = await self._session.submit(
+                text, navigation=False, expected_generation=generation
+            )
+            result = getattr(response, "result", None)
+            self.emit("message", message=response.text or (result.text if result else ""))
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            self.emit(
+                "error",
+                message=str(exc)
+                if isinstance(exc, AIError)
+                else "Voice request failed; no automatic retry was made.",
+            )
+        finally:
+            with self._lock:
+                self._busy = False
+            self._processing = None
+            if not self._closed:
+                self.emit("state", message="Hold to talk", ready=True)
+
+    async def _ask_approval(self, invocation):
+        if not self._valid():
+            return False
+        self._approval_id += 1
+        request_id = self._approval_id
+        self._approval = self._loop.create_future()
+        self.emit(
+            "approval", request_id=request_id, name=invocation.name, arguments=invocation.arguments
+        )
+        try:
+            return await self._approval and self._valid()
+        finally:
+            self._approval = None
+
+    def approve(self, request_id, accepted):
+        def resolve():
+            if (
+                request_id == self._approval_id
+                and self._approval is not None
+                and not self._approval.done()
+            ):
+                self._approval.set_result(accepted is True and self._valid())
+
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(resolve)
+
+    def cancel(self):
+        with self._lock:
+            self._epoch += 1
+            if self._processing is None:
+                self._busy = False
+
+        def invalidate():
+            if self._approval is not None and not self._approval.done():
+                self._approval.set_result(False)
+            if self._session is not None:
+                asyncio.create_task(self._session.cancel())
+
+        if self._loop is not None:
+            try:
+                self._loop.call_soon_threadsafe(invalidate)
+            except RuntimeError:
+                pass
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            self._ready = False
+        self.cancel()
+        cancel_startup = getattr(getattr(self, "_transcriber", None), "cancel_startup", None)
+        if cancel_startup is not None:
+            try:
+                cancel_startup()
+            except Exception:
+                log.warning("Speech startup interruption failed; cleanup remains pending.")
+        if self._loop is not None and self._stop is not None:
+            try:
+                self._loop.call_soon_threadsafe(self._stop.set)
+            except RuntimeError:
+                pass
+        if self._unsubscribe is not None:
+            try:
+                self._unsubscribe()
+            except Exception:
+                log.warning("Voice unsubscribe failed; worker retains cleanup ownership.")
+            else:
+                self._unsubscribe = None

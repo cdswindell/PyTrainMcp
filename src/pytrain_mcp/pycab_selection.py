@@ -27,7 +27,8 @@ class PyCabSelectionBridge:
     Display changes use the controller hook, including optional control-target follow.
     """
 
-    def __init__(self, monitor):
+    def __init__(self, monitor, *, on_external_selection=None):
+        self._on_external_selection = on_external_selection
         self.monitor = monitor
         self._controller = None
         self._loop = None
@@ -49,6 +50,9 @@ class PyCabSelectionBridge:
         await controller.select(_context(initial), origin="gui")
 
     def _changed(self, snapshot):
+        own_change = self._pending is not None and _context(snapshot) == self._expected
+        if not own_change and self._on_external_selection is not None:
+            self._on_external_selection()
         loop = self._loop
         if loop is not None:
             try:
