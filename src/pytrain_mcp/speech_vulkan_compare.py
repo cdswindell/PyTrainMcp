@@ -47,7 +47,10 @@ def score(report):
     )
 
 
-def compare_reports(paths, historical_paths=()):
+def compare_reports(paths, historical_paths=(), *, study="beam"):
+    if study not in ("beam", "hint"):
+        raise ValueError("Unknown study.")
+    varying = "beam_size" if study == "beam" else "initial_prompt"
     groups = defaultdict(list)
     for path in paths:
         report = json.loads(path.read_text())
@@ -59,17 +62,24 @@ def compare_reports(paths, historical_paths=()):
         starts = [r for r in reports if r["case"] == "reference-start"]
         ends = [r for r in reports if r["case"] == "reference-end"]
         if len(starts) != 1 or len(ends) != 1:
-            raise ModelCacheError("One beam-1 reference at each end is required per corpus.")
+            raise ModelCacheError("One unmodified reference at each end is required per corpus.")
         candidates = [r for r in reports if r["case"] == "candidate"]
-        if sorted(r["settings"]["beam_size"] for r in candidates) != [3, 5]:
+        if study == "beam" and sorted(r["settings"]["beam_size"] for r in candidates) != [3, 5]:
             raise ModelCacheError("One candidate each for beam sizes 3 and 5 is required.")
         reference = starts[0]
-        if any(r["settings"]["beam_size"] != 1 for r in starts + ends):
+        if study == "beam" and any(r["settings"]["beam_size"] != 1 for r in starts + ends):
             raise ModelCacheError("References must use beam size 1.")
+        if study == "hint":
+            if len(candidates) != 1 or not candidates[0]["settings"].get("initial_prompt"):
+                raise ModelCacheError("One nonempty vocabulary-hint candidate is required.")
+            if any(r["settings"]["beam_size"] != 5 for r in reports):
+                raise ModelCacheError("Hint studies require beam size 5 throughout.")
+            if any(r["settings"].get("initial_prompt", "") for r in starts + ends):
+                raise ModelCacheError("Hint references must have no initial prompt.")
         baseline = transcripts(reference)
-        settings = {k: v for k, v in reference["settings"].items() if k != "beam_size"}
+        settings = {k: v for k, v in reference["settings"].items() if k != varying}
         for report in reports:
-            comparable = {k: v for k, v in report["settings"].items() if k != "beam_size"}
+            comparable = {k: v for k, v in report["settings"].items() if k != varying}
             if comparable != settings or any(
                 report[k] != reference[k] for k in ("build", "model_source", "hardware", "host")
             ):
@@ -82,6 +92,7 @@ def compare_reports(paths, historical_paths=()):
                 condition=report["corpus"],
                 case=report["case"],
                 beam_size=report["settings"]["beam_size"],
+                initial_prompt=report["settings"].get("initial_prompt", ""),
                 **report["summary"],
                 **score(report),
                 changed_files=sorted(name for name in baseline if observed[name] != baseline[name]),
@@ -110,6 +121,7 @@ def compare_reports(paths, historical_paths=()):
         )
     return dict(
         version=1,
+        study=study,
         comparisons=rows,
         reference_drift=drift,
         historical=historical,

@@ -19,9 +19,16 @@ with tempfile.TemporaryDirectory() as directory:
     )
     urllib.request.urlretrieve(url, model)
     assert hashlib.sha256(model.read_bytes()).hexdigest() == dict(GGML_SMALL_EN.files)[model.name]
-    for beam_size in (1, 3, 5):
+    hint = "Railway vocabulary: locomotive, horn, whistle, bell, train brake."
+    for index, (beam_size, initial_prompt) in enumerate(((1, ""), (3, ""), (5, ""), (5, hint))):
         with Server(
-            binary, model, "cpu", folder / f"native-b{beam_size}.log", folder, beam_size=beam_size
+            binary,
+            model,
+            "cpu",
+            folder / f"native-{index}.log",
+            folder,
+            beam_size=beam_size,
+            initial_prompt=initial_prompt,
         ) as server:
             for _ in range(2):
                 text = server.request(_wav(b"\0\0" * 16000))

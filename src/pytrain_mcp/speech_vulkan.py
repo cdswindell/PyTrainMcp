@@ -36,10 +36,13 @@ def verify_backend(log, mode):
     return dict(backend=selected[1], device=name)
 
 
-def multipart(audio):
+def multipart(audio, initial_prompt=""):
+    validate_prompt(initial_prompt)
     # A boundary absent from the WAV avoids accidental multipart delimiter collisions.
     boundary = "pytrain-" + hashlib.sha256(audio).hexdigest()
     fields = {
+        "prompt": initial_prompt,
+        "carry_initial_prompt": "false",
         "response_format": "json",
         "language": "en",
         "temperature": "0.0",
@@ -64,9 +67,11 @@ def multipart(audio):
 
 
 class Server:
-    def __init__(self, binary, model, mode, log, temporary, *, beam_size=1):
+    def __init__(self, binary, model, mode, log, temporary, *, beam_size=1, initial_prompt=""):
         if type(beam_size) is not int or beam_size not in (1, 3, 5):
             raise ValueError("Beam size must be 1, 3 or 5.")
+        validate_prompt(initial_prompt)
+        self.initial_prompt = initial_prompt
         self.beam_size = beam_size
         self.binary, self.model, self.mode = binary, model, mode
         self.log, self.temporary = log, temporary
@@ -138,7 +143,7 @@ class Server:
             self.stream.close()
 
     def request(self, audio):
-        boundary, body = multipart(audio)
+        boundary, body = multipart(audio, self.initial_prompt)
         request = urllib.request.Request(
             self.url + "/inference",
             data=body,
@@ -170,7 +175,29 @@ def check_binary(native):
     return binary, build
 
 
+def validate_prompt(text):
+    if not isinstance(text, str) or len(text.encode("utf-8")) > 2048 or "\0" in text:
+        raise ValueError(
+            "Vocabulary hint must be plain text, at most 2048 UTF-8 bytes, without NUL."
+        )
+
+
+def read_prompt(path):
+    if path is None:
+        return ""
+    with path.open("rb") as stream:
+        raw = stream.read(2049)
+    if len(raw) > 2048:
+        raise ValueError("Vocabulary hint exceeds 2048 bytes.")
+    text = raw.decode("utf-8").strip()
+    validate_prompt(text)
+    if not text:
+        raise ValueError("Vocabulary hint file is empty.")
+    return text
+
+
 async def run(args):
+    initial_prompt = read_prompt(args.prompt_file)
     if invalid_files(GGML_SMALL_EN, args.model_dir):
         raise ModelCacheError("GGML model missing/corrupt. Run prepare first.")
     binary, build = check_binary(args.native)
@@ -189,6 +216,7 @@ async def run(args):
             args.output / f"{mode}.log",
             temporary.resolve(),
             beam_size=args.beam_size,
+            initial_prompt=initial_prompt,
         ) as server:
             for index, (corpus, samples) in enumerate(corpora, 1):
                 result = await bench.measure(samples, server, repeats=args.repeats)
@@ -207,6 +235,7 @@ async def run(args):
                     model_source=GGML_SMALL_EN.provenance(),
                     host=platform.platform(),
                     settings=dict(
+                        initial_prompt=initial_prompt,
                         threads=4,
                         beam_size=args.beam_size,
                         best_of=1,
@@ -228,6 +257,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="mode", required=True)
     check = commands.add_parser("check")
     check.add_argument("--native", type=Path, default=Path("whisper-vulkan"))
+    check.add_argument("-prompt-file", "--prompt-file", type=Path)
     prepare = commands.add_parser("prepare")
     prepare.add_argument("--model-dir", type=Path, default=Path("models/ggml-small.en"))
     run_parser = commands.add_parser("run")
@@ -235,6 +265,7 @@ def main(argv=None):
     run_parser.add_argument("--native", type=Path, default=Path("whisper-vulkan"))
     run_parser.add_argument("--output", type=Path, required=True)
     run_parser.add_argument("--repeats", type=bench._positive, default=3)
+    run_parser.add_argument("-prompt-file", "--prompt-file", type=Path)
     run_parser.add_argument("-beam-size", "--beam-size", type=int, choices=(1, 3, 5), default=1)
     run_parser.add_argument(
         "-backend", "--backend", choices=("both", "cpu", "vulkan"), default="both"
@@ -251,16 +282,23 @@ def main(argv=None):
         "-reference-dir", "--reference-dir", type=Path, default=Path("vulkan-beam-reference")
     )
     compare.add_argument("reports", type=Path, nargs="+")
+    compare.add_argument("-study", "--study", choices=("beam", "hint"), default="beam")
+    compare.add_argument("--without-history", action="store_true")
     run_parser.add_argument("corpora", type=Path, nargs="+")
     args = parser.parse_args(argv)
     try:
         if args.mode == "check":
+            read_prompt(args.prompt_file)
             _, build = check_binary(args.native)
             print("Verified native binary:", build["revision"])
         elif args.mode == "compare":
             from .speech_vulkan_compare import compare_reports
 
-            result = compare_reports(args.reports, args.reference_dir.glob("*.json"))
+            result = compare_reports(
+                args.reports,
+                () if args.without_history else args.reference_dir.glob("*.json"),
+                study=args.study,
+            )
             bench._private_write(args.output, bench._json_bytes(result))
             for row in result["comparisons"]:
                 print(

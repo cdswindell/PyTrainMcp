@@ -107,3 +107,34 @@ def test_reject_unequal_repeats(tmp_path):
     values[1]["trials"] *= 2
     with pytest.raises(ModelCacheError, match="repeat counts"):
         c.compare_reports(write_reports(tmp_path, values))
+
+
+def hint_reports():
+    values = [report(5, "reference-start"), report(5), report(5, "reference-end")]
+    for r in values:
+        r["settings"]["initial_prompt"] = ""
+    values[1]["settings"]["initial_prompt"] = "Railway: train brake."
+    return values
+
+
+def test_hint_comparison_changes_only_prompt(tmp_path):
+    values = hint_reports()
+    result = c.compare_reports(write_reports(tmp_path, values), study="hint")
+    assert result["study"] == "hint"
+    assert result["comparisons"][1]["initial_prompt"] == "Railway: train brake."
+    values[1]["settings"]["threads"] = 8
+    with pytest.raises(ModelCacheError, match="changed settings"):
+        c.compare_reports(write_reports(tmp_path, values), study="hint")
+
+
+@pytest.mark.parametrize("mutation", ["reference-hint", "candidate-empty", "beam"])
+def test_hint_study_rejects_invalid_conditions(tmp_path, mutation):
+    values = hint_reports()
+    if mutation == "reference-hint":
+        values[0]["settings"]["initial_prompt"] = "Railway"
+    elif mutation == "candidate-empty":
+        values[1]["settings"]["initial_prompt"] = ""
+    else:
+        values[1]["settings"]["beam_size"] = 3
+    with pytest.raises(ModelCacheError):
+        c.compare_reports(write_reports(tmp_path, values), study="hint")

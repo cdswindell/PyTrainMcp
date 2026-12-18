@@ -406,3 +406,61 @@ reference reports and recordings, new per-beam logs/transcripts/timings, and the
 comparison. It excludes weights and credentials. No CPU baseline rerun, binary
 rebuild, production voice changes, cloud audio upload or layout command occurs.
 Keep the Deck awake, plugged in, and free of other GPU work for the comparison.
+
+### Beam-5 vocabulary-hint study and fresh validation
+
+Vocabulary hints are inference-time text context, not model training or a
+restricted command grammar. Edit the UTF-8 `railway-vocabulary.txt` file to extend
+railway terms or names without retraining/re-downloading weights. The initial
+study uses exactly:
+
+> Railway vocabulary: locomotive, train, horn, whistle, bell, train brake, coupler, headlight, throttle, momentum.
+
+Keep this text fixed through the same-recording study and fresh validation before
+trying extensions. It is a vocabulary list, not a list of expected answers or
+commands to execute. Short focused lists are preferable: upstream context has a
+finite token budget, and larger hints can increase latency or bias recognition.
+Hints do not guarantee spelling or repair recognition mistakes. Engine names,
+Amtrak, SW1, TMCC, Legacy, RPM and maintenance of way can be tested as later
+extensions; their benefit must be measured, not assumed.
+
+From the existing Deck kit, after unpacking the hints update:
+
+```bash
+bash run-vulkan-hints.sh \
+  corpora/deck-quiet-20261218T184757Z \
+  corpora/deck-layout-noise-20261218T185821Z
+```
+
+This snapshots the hint file, then measures unprompted beam 5, hinted beam 5,
+and unprompted beam 5 again on identical WAVs. Only the initial prompt changes;
+model, binary, four threads, decoding settings, seeded shuffle and three repeats
+remain fixed. The exact text is stored in each report's settings and in the
+archive. Each HTTP request explicitly supplies its prompt (including empty for
+references), disables prompt carry, and uses no prior-utterance context. Hints
+are bounded to 2048 UTF-8 bytes and treated as data, never sourced/executed.
+The comparison checks unchanged model, hardware, recording hashes and settings,
+and reports accuracy, every changed transcript, and reference latency drift.
+
+After the same-recording run, record fresh samples locally at the Deck (SSH can
+replay files, but microphone capture needs the correct active audio session):
+
+```bash
+bash record-vulkan-validation.sh layout-noise
+```
+
+Keep the reduced microphone gain, usual distance, natural speech and normal
+layout noise. Press Enter to start and stop each of 20 utterances, speaking after
+Recording appears. Twelve phrases repeat the horn/brake/negation checks with new
+audio; eight add held-out wording, names, negations and ordinary non-command
+speech. No layout controls are sent, regardless of phrase content. After all 20
+are saved, the script automatically runs the same no-hint/hint/no-hint comparison
+on those fresh files. Partial corpora are retained but do not automatically replay.
+An optional quiet fresh run uses `bash record-vulkan-validation.sh quiet`.
+
+Return both `results/vulkan-hint-study-TIMESTAMP.tar.gz` archives. They contain
+recordings, exact vocabulary, per-condition native logs, transcripts and timing
+reports. They exclude weights and credentials. There is no cloud transcription,
+production voice configuration change, or automatic selection of the hint.
+Fresh tests check generalization beyond the original clips; they are not a full
+silence/false-activation or live-control safety evaluation.

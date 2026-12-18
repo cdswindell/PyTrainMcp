@@ -161,3 +161,24 @@ def test_binary_checksum_precedes_execution(tmp_path):
     (tmp_path / "build-info.json").write_text('{"binary_sha256":"wrong"}')
     with pytest.raises(ModelCacheError, match="checksum"):
         v.check_binary(tmp_path)
+
+
+def test_prompt_is_explicit_in_every_request_and_does_not_carry_context():
+    _, hinted = v.multipart(b"RIFF", "Railway: horn, whistle, train brake.")
+    _, plain = v.multipart(b"RIFF")
+    assert b"Railway: horn, whistle, train brake." in hinted
+    assert b"Railway:" not in plain
+    assert b'name="prompt"\r\n\r\n\r\n' in plain
+    assert b'name="carry_initial_prompt"\r\n\r\nfalse' in hinted
+
+
+def test_hint_file_is_bounded_plain_data(tmp_path):
+    path = tmp_path / "hint.txt"
+    literal = "Railway: train brake. $(touch SHOULD_NOT_EXIST)"
+    path.write_text(literal)
+    assert v.read_prompt(path) == literal
+    assert v.read_prompt(None) == ""
+    for invalid in (b"x" * 2049, b"bad\0hint", b"\n "):
+        path.write_bytes(invalid)
+        with pytest.raises(ValueError):
+            v.read_prompt(path)
