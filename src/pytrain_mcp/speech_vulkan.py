@@ -26,7 +26,7 @@ def verify_backend(log, mode):
             raise ModelCacheError("CPU comparison unexpectedly selected Vulkan.")
         return "CPU"
     hardware = re.search(r"benchmark GPU: (.+)", log)
-    if not selected or not hardware:
+    if not selected or not hardware or "failed to initialize" in log:
         raise ModelCacheError("Vulkan hardware use was not confirmed; inspect the native log.")
     name = hardware[1].strip()
     if not re.search(r"AMD|RADV|VANGOGH|Van Gogh", name, re.I) or re.search(

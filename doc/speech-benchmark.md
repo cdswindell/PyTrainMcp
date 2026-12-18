@@ -363,3 +363,11 @@ correct recognition errors. Preserve transcripts for number-word normalization
 and semantic review alongside median/p95 latency. A faster configuration is not
 accepted automatically. The benchmark does not change the production transcriber
 or shared session-controller safety checks.
+
+The benchmark kit and test recordings are development tools, not application
+requirements. If the Deck comparison favors Vulkan, the Flatpak would package
+its own whisper.cpp runtime and GPU integration, with a cached model and a warm
+transcription worker. End users would not need this kit, GitHub workflows or a
+compiler. The Ubuntu benchmark binary is not the final Flatpak packaging design.
+The separate manual native smoke workflow checks repeated inference using
+synthetic silence on Linux; it does not claim Deck GPU performance.

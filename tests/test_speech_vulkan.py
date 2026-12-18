@@ -18,6 +18,7 @@ def test_hardware_required():
     assert v.verify_backend(log, "vulkan")["backend"] == "Vulkan0"
     for bad in (
         "",
+        log + "whisper_backend_init_gpu: failed to initialize Vulkan0 backend",
         log.replace("AMD Custom GPU 0405 (RADV VANGOGH)", "llvmpipe"),
         log.replace("benchmark GPU:", "unknown:"),
     ):
