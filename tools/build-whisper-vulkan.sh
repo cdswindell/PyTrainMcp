@@ -28,7 +28,6 @@ cmake --build "$upstream/build-vulkan" --target whisper-server --parallel 2
 mkdir -p "$destination/bin"
 cp "$upstream/build-vulkan/bin/whisper-server" "$destination/bin/"
 cp "$upstream/LICENSE" "$destination/WHISPER-LICENSE"
-cp "$upstream/ggml/LICENSE" "$destination/GGML-LICENSE"
 ldd "$destination/bin/whisper-server" > "$destination/linked-libraries.txt"
 "$destination/bin/whisper-server" --help > "$destination/server-help.txt" 2>&1
 python3 - "$destination" "$revision" <<'PY'
@@ -39,6 +38,7 @@ import sys
 from pathlib import Path
 folder = Path(sys.argv[1])
 info = dict(project="ggml-org/whisper.cpp", revision=sys.argv[2], version="1.9.6",
+            harness_patch="log selected GPU description",
             system=platform.platform(), gpu_backend="Vulkan", cpu_isa="AVX2",
             binary_sha256=hashlib.sha256((folder / "bin/whisper-server").read_bytes()).hexdigest())
 (folder / "build-info.json").write_text(json.dumps(info, indent=2) + "\n")
