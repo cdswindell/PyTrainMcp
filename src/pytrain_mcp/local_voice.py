@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import re
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -76,6 +77,7 @@ class LocalVoiceConfig:
     roster_vocabulary: bool = True
     cloud_env_file: Path | None = None
     cloud_model: str | None = None
+    backend: str = "vulkan"
 
     @classmethod
     def read(cls, path):
@@ -104,7 +106,16 @@ class LocalVoiceConfig:
         model = data.get("cloud_model")
         if model is not None and (not isinstance(model, str) or not model.strip()):
             raise AIError("cloud_model must be a nonempty model name.")
-        return cls(*paths, roster_vocabulary=enabled, cloud_env_file=env_path, cloud_model=model)
+        backend = data.get("backend", "vulkan")
+        if backend not in ("vulkan", "metal"):
+            raise AIError("Local voice backend must be vulkan or metal.")
+        return cls(
+            *paths,
+            roster_vocabulary=enabled,
+            cloud_env_file=env_path,
+            cloud_model=model,
+            backend=backend,
+        )
 
 
 class LocalWhisperTranscriber:
@@ -135,12 +146,17 @@ class LocalWhisperTranscriber:
         return self.last_hint
 
     async def start(self):
+        if self.config.backend == "metal" and sys.platform != "darwin":
+            raise AIError("The Metal speech backend requires macOS.")
+
         def open_server():
             if invalid_files(GGML_SMALL_EN, self.config.model_dir):
                 raise AIError("Local small.en model is missing or corrupt; provision it first.")
             binary, build = check_binary(self.config.native_dir)
             if build.get("revision") != WHISPER_REVISION:
                 raise AIError("Unsupported whisper.cpp revision; use the pinned voice build.")
+            if build.get("gpu_backend", "Vulkan").casefold() != self.config.backend:
+                raise AIError("Native speech build does not match the configured backend.")
             self._base_hint = read_prompt(self.config.vocabulary_file)
             hint = self._hint()
             if self._closing.is_set():
@@ -150,7 +166,7 @@ class LocalWhisperTranscriber:
             self._server = Server(
                 binary,
                 self.config.model_dir / GGML_SMALL_EN.weights_file,
-                "vulkan",
+                self.config.backend,
                 folder / "native.log",
                 folder,
                 beam_size=5,

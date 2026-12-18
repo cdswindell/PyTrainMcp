@@ -1,0 +1,9 @@
+{
+  "enabled": true,
+  "backend": "metal",
+  "native_dir": "whisper-metal",
+  "model_dir": "~/.cache/pytrain-voice/ggml-small.en",
+  "vocabulary_file": "railway-vocabulary.txt",
+  "roster_vocabulary": true,
+  "cloud_env_file": ".env"
+}

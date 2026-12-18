@@ -182,3 +182,19 @@ def test_hint_file_is_bounded_plain_data(tmp_path):
         path.write_bytes(invalid)
         with pytest.raises(ValueError):
             v.read_prompt(path)
+
+
+def test_metal_backend_is_verified_without_weakening_deck_checks():
+    log = "whisper_backend_init_gpu: using MTL0 backend\nbenchmark GPU: Apple M4 Max\n"
+    assert v.verify_backend(log, "metal") == dict(backend="MTL0", device="Apple M4 Max")
+    for mode in ("cpu", "vulkan"):
+        with pytest.raises(ModelCacheError):
+            v.verify_backend(log, mode)
+    for bad in (
+        "",
+        log.replace("MTL0 backend", "Vulkan0 backend"),
+        log.replace("benchmark GPU:", "unknown:"),
+        log + "failed to initialize",
+    ):
+        with pytest.raises(ModelCacheError):
+            v.verify_backend(bad, "metal")

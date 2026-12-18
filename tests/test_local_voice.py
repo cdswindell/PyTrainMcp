@@ -131,3 +131,32 @@ def test_runtime_roster_api_is_called_again_for_each_hint(monkeypatch, tmp_path)
     words.add("biden")
     assert "biden" in transcriber._hint()
     assert seen == [None, None]
+
+
+@pytest.mark.parametrize("backend", ["metal", "vulkan"])
+def test_backend_selection_is_explicit_and_rejects_unknown_values(tmp_path, backend):
+    path = tmp_path / "voice.json"
+    data = dict(
+        enabled=True,
+        native_dir="native",
+        model_dir="models",
+        vocabulary_file="words.txt",
+        backend=backend,
+    )
+    path.write_text(json.dumps(data))
+    assert LocalVoiceConfig.read(path).backend == backend
+    data["backend"] = "automatic-cloud"
+    path.write_text(json.dumps(data))
+    with pytest.raises(AIError, match="vulkan or metal"):
+        LocalVoiceConfig.read(path)
+
+
+def test_metal_requires_mac_without_starting_native_process(monkeypatch, tmp_path):
+    from pytrain_mcp import local_voice
+
+    monkeypatch.setattr(local_voice.sys, "platform", "linux")
+    transcriber = LocalWhisperTranscriber(
+        LocalVoiceConfig(tmp_path, tmp_path, tmp_path, backend="metal")
+    )
+    with pytest.raises(AIError, match="requires macOS"):
+        asyncio.run(transcriber.start())

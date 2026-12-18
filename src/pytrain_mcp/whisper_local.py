@@ -15,13 +15,29 @@ from .speech_models import ModelCacheError
 
 
 def verify_backend(log, mode):
-    selected = re.search(r"whisper_backend_init_gpu: using (Vulkan\d+) backend", log)
+    if mode not in {"cpu", "vulkan", "metal"}:
+        raise ModelCacheError("Unsupported local speech backend.")
+    selected = re.search(r"whisper_backend_init_gpu: using (\S+) backend", log)
     if mode == "cpu":
         if selected:
             raise ModelCacheError("CPU comparison unexpectedly selected Vulkan.")
         return "CPU"
     hardware = re.search(r"benchmark GPU: (.+)", log)
-    if not selected or not hardware or "failed to initialize" in log:
+    if mode == "metal":
+        if (
+            not selected
+            or not re.fullmatch(r"MTL\d+", selected[1])
+            or not hardware
+            or "failed to initialize" in log
+        ):
+            raise ModelCacheError("Metal hardware use was not confirmed; inspect the native log.")
+        return dict(backend=selected[1], device=hardware[1].strip())
+    if (
+        not selected
+        or not re.fullmatch(r"Vulkan\d+", selected[1])
+        or not hardware
+        or "failed to initialize" in log
+    ):
         raise ModelCacheError("Vulkan hardware use was not confirmed; inspect the native log.")
     name = hardware[1].strip()
     if not re.search(r"AMD|RADV|VANGOGH|Van Gogh", name, re.I) or re.search(

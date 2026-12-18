@@ -111,3 +111,9 @@ L4/R4 hold-to-talk controls and the touch/F8 alternatives use the focused pane.
 L5/R5 retain engineer/tower chatter. Native volume buttons require the separate
 one-time Deck permissions setup described in the bundled PyCab volume guide;
 the voice launcher never installs host permissions automatically.
+
+## Mac support
+
+The [Mac pilot guide](mac-voice.md) covers the explicit `metal` backend, native
+app microphone permissions, F8/touch controls, reusable model cache and private
+launcher. Deck configurations and Vulkan verification retain their existing behavior.
