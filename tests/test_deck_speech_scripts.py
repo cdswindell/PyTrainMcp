@@ -14,7 +14,12 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "cli" / "deck-speech"
 
 @pytest.fixture
 def kit(tmp_path):
-    for name in ("run-accuracy.sh", "record-validation.sh", "run-model-comparison.sh"):
+    for name in (
+        "run-accuracy.sh",
+        "record-validation.sh",
+        "run-model-comparison.sh",
+        "run-small-speed.sh",
+    ):
         shutil.copyfile(SCRIPTS / name, tmp_path / name)
     binary = tmp_path / ".venv" / "bin" / "python"
     binary.parent.mkdir(parents=True)
@@ -38,6 +43,8 @@ if args and args[0] == "-":
     sys.modules["huggingface_hub"] = types.SimpleNamespace(snapshot_download=fetch)
     sys.argv = args
     exec(compile(sys.stdin.read(), "download-helper", "exec"), {"__name__": "__main__"})
+if args and args[0] == "speech-speed-study.py" and args[1] == "prepare":
+    Path(args[args.index("-metadata") + 1]).write_text("{}")
 if "-output" in args:
     if os.environ.get("PYTRAIN_TEST_FAIL_MODEL") and "models/small.en" in args:
         raise SystemExit(1)
@@ -149,3 +156,24 @@ def test_failed_model_run_does_not_package_a_success_archive(kit, monkeypatch):
     assert result.returncode == 1
     assert not list((kit / "results").glob("model-study-*.tar.gz"))
     assert len(calls) == 4
+
+
+def test_speed_study_changes_only_threads_and_checks_references(kit):
+    result, calls = run(kit, "run-small-speed.sh", "corpora/noisy")
+    assert result.returncode == 0, result.stderr
+    assert calls[0] == ["bundle-check.py", "verify"]
+    assert calls[1][:2] == ["speech-speed-study.py", "prepare"]
+    runs = [args for args in calls if len(args) > 1 and args[1] == "run"]
+    assert len(runs) == 5
+    assert [args[args.index("-threads") + 1] for args in runs] == ["4", "2", "3", "8", "4"]
+    assert runs[0][runs[0].index("-case") + 1] == "reference-start"
+    assert runs[-1][runs[-1].index("-case") + 1] == "reference-end"
+    for args in runs:
+        assert args[args.index("-corpus") + 1] == "corpora/noisy"
+        assert args[args.index("-model-dir") + 1] == "models/small.en"
+        assert args[args.index("-repeats") + 1] == "2"
+    archives = list((kit / "results").glob("speed-study-*.tar.gz"))
+    assert len(archives) == 1
+    with tarfile.open(archives[0]) as archive:
+        for args in runs:
+            assert archive.getmember(args[args.index("-output") + 1]).isfile()

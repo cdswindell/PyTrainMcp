@@ -246,3 +246,71 @@ weights. Copy it to the Mac for accuracy/speed analysis. It contains private
 audio. No new recordings, package upgrades or changes to the PyCab Flatpak are
 needed. The larger model's benefit and latency must be measured on the Deck;
 its name alone does not establish better command recognition.
+
+## Tuning small.en speed without changing decoding
+
+The speed study keeps the verified `small.en` weights, CPU int8, beam 1,
+language, preprocessing and decoding options fixed. It compares four-thread
+reference runs before/after candidates with 2, 3 and 8 CPU threads. Each setting
+runs the same quiet/noisy corpora with two timed repeats per clip, plus a separate
+warm-up. The shorter repeat count keeps this discovery run practical; confirm a
+promising setting with a longer study before choosing an application default.
+
+The study wraps the existing Python encoder call only to measure elapsed time;
+its arguments, native encoder and returned features are unchanged. Per-trial
+`encoder_seconds` is the audio encoder time. `other_seconds` includes file-audio
+decoding, feature extraction, text decoding, postprocessing and async scheduling;
+it is not a standalone text-decoder measurement. Model setup, file validation,
+cache verification and warm-up are excluded from the median/p95 inference time.
+
+CTranslate2 recommends int8 and cautions about CPU oversubscription in its
+[performance guide](https://opennmt.net/CTranslate2/performance.html). Eight
+threads are an experimental comparison against the current four-thread setup,
+not a presumption that more threads will be faster. No TDP/governor, CPU affinity,
+ISA override, backend, package-version or model changes are made by this test.
+Selected inherited runtime variables and CTranslate2 diagnostic logs are recorded.
+
+Copy the small speed update into the existing Deck kit, then run:
+
+```bash
+cd "$HOME/Downloads/PyTrainSpeechDeck"
+bash run-small-speed.sh \
+  corpora/deck-quiet-20261218T184757Z \
+  corpora/deck-layout-noise-20261218T185821Z
+```
+
+This performs 240 timed transcriptions across the two 12-clip sets, plus ten
+warm-ups, in sequential fresh processes. Allow several minutes and keep the Deck
+awake/on AC with other CPU-heavy applications closed. It works over SSH. There
+is no microphone capture, cloud transcription or layout connection.
+
+The final summary flags every recording whose transcript tokens differ from the
+starting reference, ignoring case/punctuation only. This is deliberately stricter
+than a semantic score: numeric formatting and harmless wording differences are
+flagged too. An unstable reference is identified. The ending reference provides
+a measured timing-drift check; changes may reflect heat or background activity.
+A quicker configuration is not automatically applied to PyCab or its controller.
+Review target/action/number changes and preserved negations along with latency.
+
+The `results/speed-study-*.tar.gz` archive contains the input recordings, all ten
+JSON reports, logs, model provenance and comparison summary. Copy it back to the
+Mac for analysis. No further recordings or model download should be necessary
+when the existing cache is intact.
+
+### Verified model cache
+
+`pytrain_mcp.speech_models` records the pinned revision and SHA-256 of all four
+required small.en files. Preparation verifies these local files first. A complete
+matching cache returns without importing the Hub client or contacting the network.
+Missing/corrupt files are fetched individually from the pinned revision and
+verified again; a missing tokenizer does not trigger a weights download. Timed
+speed runs reject an invalid cache and never initiate a download.
+
+The current kit uses `models/small.en`. Keep that directory across runs. A future
+PyCab integration can pass a persistent per-application model directory to the
+same helper, independently of the runtime/session lifecycle. Model revision
+changes are explicit so upstream updates cannot silently alter a benchmark's
+recognition behavior. If the selected file hashes change, only those files are
+refreshed. Deleting the cache naturally requires fetching the removed files again.
+The earlier model-comparison helper still lets the Hub check its local cache;
+the new speed-study preparation adds this fully local verification path.
