@@ -17,6 +17,7 @@ from jsonschema import Draft202012Validator
 
 from ..identity import normalize_bt_id, resolve_identity
 from ..interfaces import CommandServices
+from .fast_alexa import alexa_read_session
 from .fast_controls import (
     broadcast_shutdown_arguments,
     broadcast_stop_arguments,
@@ -802,7 +803,8 @@ class CommandInterpreter:
             # Give providers their own schema copies so their normalization
             # cannot change the validation/authorization catalog.
             initialization_stage = "parse the local command"
-            local_session = (
+            local_session = alexa_read_session(command) if self.fast_controls else None
+            local_session = local_session or (
                 local_control(
                     command,
                     context,

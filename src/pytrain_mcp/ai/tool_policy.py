@@ -21,6 +21,7 @@ WRITE_TOOLS = frozenset(
         "trigger_engine_dialogue",
         "set_engine_lighting",
         "control_engine_effect",
+        "set_sound_sequence_control",
         "set_switch",
         "fire_route",
         "control_accessory",

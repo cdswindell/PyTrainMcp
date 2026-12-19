@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .ai import AIError, CommandContext, CommandInterpreter, InterpretationResult
+from .ai.fast_alexa import alexa_navigation
 from .ai.fast_layout import LAYOUT_TOOLS
 from .ai.models import AmbiguousSelection
 from .ai.tool_policy import GLOBAL_TOOLS
@@ -364,6 +365,14 @@ class SessionController:
                 text,
             )
         command = text
+        alexa = alexa_navigation(text)
+        if alexa is not None:
+            kind, message = alexa
+            if kind == "quit" and not navigation:
+                return SessionResponse("help", "Voice request finished. The controller stays open.")
+            return SessionResponse(
+                kind, message or (SESSION_HELP if kind == "help" else ""), kind == "error"
+            )
         if navigation and text.casefold() in {"/quit", "quit", "q"}:
             return SessionResponse("quit")
         if navigation and text == "/help":

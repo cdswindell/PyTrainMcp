@@ -3,6 +3,8 @@
 import json
 import re
 
+from .alexa_grammar import recognize_alexa
+from .fast_alexa import alexa_control
 from .fast_auxiliary import auxiliary_intent
 from .fast_driving import driving_intent
 from .fast_layout import LAYOUT_TOOLS, layout_intent
@@ -22,7 +24,8 @@ def halt_arguments(command):
     text = re.sub(r",? please$", "", text)
     if re.fullmatch(r"halt|all stop|emergency(?: shutdown)?|houston,? we have a problem", text):
         return {}
-    return None
+    intent = recognize_alexa(text)
+    return {} if intent is not None and intent.name == "HaltIntent" else None
 
 
 def broadcast_shutdown_arguments(command):
@@ -188,10 +191,33 @@ def _single_control(command: str, context: CommandContext | None, layout_referen
     return LocalControlSession(tool, args, label, resolution=resolution)
 
 
+def _alexa_plan(command, context):
+    intent = alexa_control(command)
+    if intent is None:
+        return None
+    tool, args, label, owner = intent
+    if tool in GLOBAL_TOOLS or tool in LAYOUT_TOOLS:
+        return LocalControlSession(tool, args, label)
+    if owner is None:
+        if context is None:
+            raise AIError("Select an engine/train or specify its name or TMCC ID.")
+        args.update(scope=context.scope, tmcc_id=context.tmcc_id)
+        return LocalControlSession(tool, args, label)
+    resolution = _target_resolution(owner)
+    if resolution is None:
+        raise AIError("Specify an unambiguous engine/train target.")
+    return LocalControlSession(tool, args, label, resolution=resolution)
+
+
 def local_control(command: str, context: CommandContext | None, *, layout_references=None):
     """Recognize all clauses without executing any prefix or guessing targets."""
+    if "\n" in command or "\r" in command:
+        return None
     text = " ".join(command.casefold().strip().split()).rstrip(".!?")
-    clauses = re.split(r"\s*,?\s+(?:and then|then|and)\s+|;\s*", text)
+    whole = _alexa_plan(text, context)
+    clauses = (
+        [text] if whole is not None else re.split(r"\s*,?\s+(?:and then|then|and)\s+|;\s*", text)
+    )
     if not 1 <= len(clauses) <= 3 or any(not clause for clause in clauses):
         return None
     plans = []
@@ -199,7 +225,11 @@ def local_control(command: str, context: CommandContext | None, *, layout_refere
     virtual = context
     previous_layout = False
     for clause in clauses:
-        plan = _single_control(clause, virtual, references)
+        plan = (
+            whole
+            if whole is not None
+            else (_alexa_plan(clause, virtual) or _single_control(clause, virtual, references))
+        )
         if plan is None:
             return None
         if plan.tool in GLOBAL_TOOLS and len(clauses) != 1:

@@ -412,3 +412,10 @@ and high retain their levels. `Hi` is an alias for high. TMCC1/CAB-1 engines map
 low/medium/high to on, and off to off. The reported protocol is required; unknown
 protocols block the request. This normalization changes only the smoke command.
 Native tool/backend validation still rejects unsupported exact protocol commands.
+
+## Alexa command vocabulary
+
+The shared local parser also recognizes the supplied PyTrain Alexa sample
+utterances and slot synonyms. See [coverage and semantic differences](alexa-compatibility.md),
+including operations that are recognized but need additional backend support.
+This text grammar does not retrain the speech recognizer or change audio upload policy.

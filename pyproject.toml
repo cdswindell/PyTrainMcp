@@ -61,7 +61,7 @@ version_scheme = "only-version"
 fallback_version = "0.0.0"
 
 [tool.setuptools.package-data]
-pytrain_mcp = ["py.typed"]
+pytrain_mcp = ["py.typed", "ai/alexa_utterances.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

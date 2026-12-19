@@ -1,0 +1,2362 @@
+{
+  "source": "PyAlexa skill-package/interactionModels/custom/en-US.json",
+  "intents": [
+    {
+      "name": "AMAZON.CancelIntent",
+      "slots": {},
+      "samples": [
+        "forget it",
+        "never mind",
+        "Nevermind",
+        "Nothing"
+      ]
+    },
+    {
+      "name": "AMAZON.HelpIntent",
+      "slots": {},
+      "samples": [
+        "guide me",
+        "guide",
+        "help me",
+        "how does this skill work",
+        "what can I say",
+        "what can I do",
+        "what do I do"
+      ]
+    },
+    {
+      "name": "AMAZON.FallbackIntent",
+      "slots": {},
+      "samples": []
+    },
+    {
+      "name": "AMAZON.StopIntent",
+      "slots": {},
+      "samples": [
+        "All done",
+        "Exit my layout",
+        "Exit layout",
+        "Exit pytrain",
+        "Exit skill",
+        "Good Bye",
+        "I'm done",
+        "Quit layout",
+        "Quit my layout",
+        "Quit pytrain",
+        "Quit skill",
+        "Stop PyTrain",
+        "That's all",
+        "That's it"
+      ]
+    },
+    {
+      "name": "AccessoryIntent",
+      "slots": {
+        "state": "on_off",
+        "tmcc_id": "AMAZON.NUMBER",
+        "duration": "AMAZON.DURATION"
+      },
+      "samples": [
+        "{state} accessory {tmcc_id}",
+        "{state} accessory {tmcc_id} for {duration}"
+      ]
+    },
+    {
+      "name": "BoostSpeedIntent",
+      "slots": {
+        "scope": "scope",
+        "engine": "AMAZON.NUMBER",
+        "duration": "AMAZON.DURATION"
+      },
+      "samples": [
+        "boost {scope} {engine}",
+        "boost {engine}",
+        "boost speed of {engine}",
+        "boost the speed of {engine}",
+        "boost speed {scope} {engine}",
+        "boost speed of {scope} {engine}",
+        "boost the speed of {scope} {engine}",
+        "boost speed of {engine} for {duration}",
+        "boost the speed of {engine} for {duration}",
+        "boost {engine} for {duration}",
+        "boost {scope} {engine} for {duration}",
+        "boost the speed of {scope} {engine} for {duration}",
+        "boost speed of {scope} {engine} for {duration}"
+      ]
+    },
+    {
+      "name": "BrakeSpeedIntent",
+      "slots": {
+        "scope": "scope",
+        "engine": "AMAZON.NUMBER",
+        "duration": "AMAZON.DURATION"
+      },
+      "samples": [
+        "brake {scope} {engine}",
+        "brake {engine}",
+        "brake speed of {engine}",
+        "brake the speed of {engine}",
+        "brake speed {scope} {engine}",
+        "brake speed of {scope} {engine}",
+        "brake the speed of {scope} {engine}",
+        "brake speed of {engine} for {duration}",
+        "brake the speed of {engine} for {duration}",
+        "brake {engine} for {duration}",
+        "brake {scope} {engine} for {duration}",
+        "brake the speed of {scope} {engine} for {duration}",
+        "brake speed of {scope} {engine} for {duration}"
+      ]
+    },
+    {
+      "name": "ChangeVolumeIntent",
+      "slots": {
+        "volume": "volume",
+        "scope": "scope",
+        "engine": "AMAZON.NUMBER"
+      },
+      "samples": [
+        "{volume} the volume of {engine}",
+        "{volume} the volume of {scope} {engine}",
+        "{volume} volume  {engine}",
+        "{volume} volume of {engine}",
+        "{volume} volume of {scope} {engine}",
+        "{volume} volume {scope} {engine}"
+      ]
+    },
+    {
+      "name": "FindTmccIdIntent",
+      "slots": {
+        "engine": "AMAZON.NUMBER"
+      },
+      "samples": [
+        "Find the ID of engine {engine}",
+        "Find the ID of {engine}",
+        "Find the TMCC ID of engine {engine}",
+        "Find the address of engine {engine}",
+        "Find the address of {engine}",
+        "What is the ID of engine {engine}",
+        "What is the TMCC ID of engine {engine} ",
+        "What is the address of engine {engine}",
+        "What's the ID of engine number {engine}",
+        "What's the ID of {engine}",
+        "What's the TMCC ID of Engine Number {engine}",
+        "What's the TMCC ID of engine {engine}",
+        "What's the TMCC ID of {engine}",
+        "What's the address of engine number {engine}",
+        "What's the address of engine {engine}",
+        "What's the address of number {engine}",
+        "What's the address of {engine}",
+        "What's the id of engine {engine}"
+      ]
+    },
+    {
+      "name": "FireRouteIntent",
+      "slots": {
+        "route": "AMAZON.NUMBER"
+      },
+      "samples": [
+        "Activate route {route}",
+        "Fire route {route}",
+        "Fire {route}",
+        "Trigger route {route}"
+      ]
+    },
+    {
+      "name": "GetStatusIntent",
+      "slots": {
+        "tmcc_id": "AMAZON.NUMBER",
+        "scope_ex": "scope_ex"
+      },
+      "samples": [
+        "get status of {tmcc_id}",
+        "get status of {scope_ex} {tmcc_id}",
+        "get the status of {scope_ex} {tmcc_id}",
+        "report on {scope_ex} {tmcc_id}",
+        "report {scope_ex} {tmcc_id} status",
+        "report {scope_ex} {tmcc_id}",
+        "status of {scope_ex} {tmcc_id}",
+        "status {scope_ex} {tmcc_id}",
+        "tell me about {scope_ex} {tmcc_id}",
+        "tell me the status of {scope_ex} {tmcc_id}",
+        "what is the status of {scope_ex} {tmcc_id}",
+        "what's the status of {scope_ex} {tmcc_id}",
+        "{scope_ex} number {tmcc_id} status",
+        "{scope_ex} {tmcc_id} report",
+        "{scope_ex} {tmcc_id} status"
+      ]
+    },
+    {
+      "name": "HaltIntent",
+      "slots": {},
+      "samples": [
+        "Alexa halt",
+        "Emergency Halt",
+        "Emergency Stop",
+        "Emergency",
+        "Halt",
+        "Stop everything",
+        "Stop layout",
+        "Stop my layout",
+        "Whoa"
+      ]
+    },
+    {
+      "name": "OpenCouplerIntent",
+      "slots": {
+        "coupler": "coupler",
+        "engine": "AMAZON.NUMBER",
+        "scope": "scope"
+      },
+      "samples": [
+        "Open {coupler} on {engine}",
+        "Open {coupler} on {scope} {engine}",
+        "Open {coupler} {engine}",
+        "Open {coupler} {scope} {engine}",
+        "Release {coupler} on {engine}",
+        "Release {coupler} on {scope} {engine}",
+        "Release {coupler} {engine}",
+        "Release {coupler} {scope} {engine}",
+        "Trigger {coupler} on {engine}",
+        "Trigger {coupler} on {scope} {engine}",
+        "Trigger {coupler} {engine}",
+        "Trigger {coupler} {scope} {engine}"
+      ]
+    },
+    {
+      "name": "PowerDistrictIntent",
+      "slots": {
+        "state": "on_off",
+        "tmcc_id": "AMAZON.NUMBER"
+      },
+      "samples": [
+        "{state} district {tmcc_id}",
+        "{state} power district {tmcc_id}",
+        "{state} track {tmcc_id}"
+      ]
+    },
+    {
+      "name": "RefuelIntent",
+      "slots": {
+        "engine": "AMAZON.NUMBER",
+        "scope": "scope",
+        "duration": "AMAZON.DURATION"
+      },
+      "samples": [
+        "Refuel {engine} for {duration}",
+        "Refuel {engine}",
+        "Refuel {scope} {engine} for {duration}",
+        "Refuel {scope} {engine}"
+      ]
+    },
+    {
+      "name": "ResetIntent",
+      "slots": {
+        "engine": "AMAZON.NUMBER",
+        "scope": "scope"
+      },
+      "samples": [
+        "Reset {engine}",
+        "Reset {scope} {engine}"
+      ]
+    },
+    {
+      "name": "RingBellIntent",
+      "slots": {
+        "ring": "bell_options",
+        "engine": "AMAZON.NUMBER",
+        "scope": "scope",
+        "duration": "AMAZON.DURATION"
+      },
+      "samples": [
+        "bell {ring} {scope} {engine} for {duration}",
+        "bell {ring} {scope} {engine}",
+        "{ring} bell on {scope} {engine} for {duration}",
+        "{ring} bell on {scope} {engine}",
+        "{ring} bell {engine} for {duration}",
+        "{ring} bell {engine}",
+        "{ring} the bell on {scope} {engine} for {duration}",
+        "{ring} the bell on {scope} {engine}"
+      ]
+    },
+    {
+      "name": "SetDirectionIntent",
+      "slots": {
+        "direction": "direction",
+        "engine": "AMAZON.NUMBER",
+        "scope": "scope"
+      },
+      "samples": [
+        "change direction of {scope} {engine} to {direction}",
+        "change direction of {scope} {engine} {direction}",
+        "change direction {engine} {direction}",
+        "change direction {scope} {engine} {direction}",
+        "change the direction of {scope} {engine} to {direction}",
+        "change the direction of {scope} {engine} {direction}",
+        "set direction of {scope} {engine} to {direction}",
+        "set the direction of {scope} {engine} {direction}",
+        "tell {scope} {engine} go {direction}",
+        "tell {scope} {engine} move {direction}",
+        "tell {scope} {engine} to go {direction}",
+        "tell {scope} {engine} to move {direction}",
+        "tell {scope} {engine} {direction}",
+        "{direction} direction of {scope} {engine}",
+        "{direction} direction {scope} {engine}",
+        "{direction} the direction of {scope} {engine}",
+        "{direction} {engine}",
+        "{direction} {scope} {engine}"
+      ]
+    },
+    {
+      "name": "SetPyTrainServerIntent",
+      "slots": {
+        "server": "AMAZON.SearchQuery"
+      },
+      "samples": [
+        "My Pie Train server is {server}",
+        "My Pie Train server url is {server}",
+        "My PieTrain url is {server}",
+        "My Py Train server is {server}",
+        "My PyTrain server is {server}",
+        "My PyTrain url is {server}",
+        "My pi train server url is {server}",
+        "My pi train url is {server}",
+        "My pie train url is {server}",
+        "My pietrain server url is {server}",
+        "My py train url is {server}",
+        "My pytrain server url is {server}",
+        "My server is {server}",
+        "My server url is {server}",
+        "My url is {server}",
+        "server {server}",
+        "url {server}"
+      ]
+    },
+    {
+      "name": "SmokeLevelIntent",
+      "slots": {
+        "scope": "scope",
+        "engine": "AMAZON.NUMBER",
+        "smoke": "smoke_options"
+      },
+      "samples": [
+        "change smoke level of {scope} {engine} to {smoke}",
+        "change smoke level {scope} {engine} to {smoke}",
+        "change smoke level {scope} {engine} {smoke}",
+        "change the smoke level of {engine} to {smoke}",
+        "change the smoke level of {scope} {engine} to {smoke}",
+        "change the smoke level on {engine} to {smoke}",
+        "change the smoke level on {scope} {engine} to {smoke}",
+        "set smoke level of {scope} {engine} to {smoke}",
+        "set smoke level {scope} {engine} to {smoke}",
+        "set smoke level {scope} {engine} {smoke}",
+        "set the smoke level of {engine} to {smoke}",
+        "set the smoke level of {scope} {engine} to {smoke}",
+        "set the smoke level on {engine} to {smoke}",
+        "set the smoke level on {scope} {engine} to {smoke}",
+        "smoke {scope} {engine} {smoke}",
+        "{smoke} on {scope} {engine}",
+        "{smoke} the smoke on {scope} {engine}",
+        "{smoke} {scope} {engine}"
+      ]
+    },
+    {
+      "name": "SoundHornIntent",
+      "slots": {
+        "engine": "AMAZON.NUMBER",
+        "horn": "horn_sound",
+        "scope": "scope",
+        "duration": "AMAZON.DURATION"
+      },
+      "samples": [
+        "blow the {horn} on {engine}",
+        "blow the {horn} on {scope} {engine}",
+        "blow {horn} on {engine}",
+        "blow {horn} on {scope} {engine}",
+        "sound the {horn} on {engine}",
+        "sound the {horn} on {scope} {engine}",
+        "sound {horn} on {engine}",
+        "sound {horn} on {scope} {engine}",
+        "blow the {horn} on {engine} for {duration}",
+        "blow the {horn} on {scope} {engine} for {duration}",
+        "blow {horn} on {engine} for {duration}",
+        "blow {horn} on {scope} {engine} for {duration}",
+        "sound the {horn} on {engine} for {duration}",
+        "sound the {horn} on {scope} {engine} for {duration}",
+        "sound {horn} on {engine} for {duration}",
+        "sound {horn} on {scope} {engine} for {duration}"
+      ]
+    },
+    {
+      "name": "SpeedIntent",
+      "slots": {
+        "engine": "AMAZON.NUMBER",
+        "speed": "rr_speed",
+        "dialog": "dialogs",
+        "scope": "scope"
+      },
+      "samples": [
+        "accelerate to speed step {speed} {dialog} {engine}",
+        "accelerate to speed {speed} {dialog} {engine}",
+        "accelerate to {speed} {dialog} {engine}",
+        "accelerate {engine} to speed step {speed} {dialog}",
+        "accelerate {engine} to speed {speed} {dialog}",
+        "accelerate {engine} to {speed} {dialog}",
+        "accelerate {scope} {engine} to speed step {speed} {dialog}",
+        "accelerate {scope} {engine} to speed {speed} {dialog}",
+        "accelerate {scope} {engine} to {speed} {dialog}",
+        "decelerate {scope} {engine} to speed step {speed} {dialog}",
+        "decelerate {scope} {engine} to speed {speed} {dialog}",
+        "decelerate {scope} {engine} to {speed} {dialog}",
+        "set speed of {engine} to speed step {speed} {dialog}",
+        "set speed of {engine} to speed {speed} {dialog}",
+        "set speed of {engine} to {speed} {dialog}",
+        "set speed of {scope} {engine} to speed step {speed} {dialog}",
+        "set speed of {scope} {engine} to speed {speed} {dialog}",
+        "set speed of {scope} {engine} to {speed} {dialog}",
+        "set speed to speed step {speed} {dialog} {engine}",
+        "set speed to speed {speed} {dialog} {engine}",
+        "set speed {speed} {dialog} {engine}",
+        "set the speed of {engine} to speed step {speed} {dialog}",
+        "set the speed of {engine} to speed {speed} {dialog}",
+        "set the speed of {engine} to {speed} {dialog}",
+        "slow down to speed step {speed} {dialog} {engine}",
+        "slow down to speed {speed} {dialog} {engine}",
+        "slow down to {speed} {dialog} {engine}",
+        "slow down {speed} {dialog} {engine}",
+        "slow {engine} to speed step {speed} {dialog}",
+        "slow {engine} to speed {speed} {dialog}",
+        "slow {engine} to {speed} {dialog}",
+        "slow {scope} {engine} to speed step {speed} {dialog}",
+        "slow {scope} {engine} to speed {speed} {dialog}",
+        "slow {scope} {engine} to {speed} {dialog}",
+        "speed up to speed step {speed} {dialog} {engine}",
+        "speed up to speed {speed} {dialog} {engine}",
+        "speed up to {speed} {dialog} {engine}",
+        "speed up {engine} to speed step {speed} {dialog}",
+        "speed up {engine} to speed {speed} {dialog}",
+        "speed up {engine} to {speed} {dialog}",
+        "speed up {scope} {engine} to speed step {speed} {dialog}",
+        "speed up {scope} {engine} to speed {speed} {dialog}",
+        "speed up {scope} {engine} to {speed} {dialog}",
+        "speed up {speed} {dialog} {engine}"
+      ]
+    },
+    {
+      "name": "StartUpShutDownIntent",
+      "slots": {
+        "engine": "AMAZON.NUMBER",
+        "scope": "scope",
+        "dialog": "dialogs",
+        "state": "on_off"
+      },
+      "samples": [
+        "{state} {engine} {dialog}",
+        "{state} {scope} {engine} {dialog}"
+      ]
+    },
+    {
+      "name": "StopImmediateIntent",
+      "slots": {
+        "engine": "AMAZON.NUMBER",
+        "scope": "scope"
+      },
+      "samples": [
+        "stop {engine}",
+        "stop {scope} {engine} immediately",
+        "stop {scope} {engine}",
+        "tell {engine} to stop",
+        "tell {scope} {engine} to stop"
+      ]
+    },
+    {
+      "name": "ThrowSwitchIntent",
+      "slots": {
+        "switch": "AMAZON.NUMBER",
+        "position": "switch_position"
+      },
+      "samples": [
+        "switch {switch} to {position}",
+        "switch {switch} {position}",
+        "switch",
+        "throw switch {switch} {position}",
+        "throw switch",
+        "throw {switch} to {position}",
+        "throw"
+      ]
+    },
+    {
+      "name": "MomentumIntent",
+      "slots": {
+        "scope": "scope",
+        "engine": "AMAZON.NUMBER",
+        "momentum": "momentum"
+      },
+      "samples": [
+        "change momentum of {engine} to {momentum}",
+        "change momentum of {scope} {engine} to {momentum}",
+        "change momentum {engine} to {momentum}",
+        "change momentum {scope} {engine} to {momentum}",
+        "change the momentum of {engine} to {momentum}",
+        "change the momentum of {scope} {engine} to {momentum}",
+        "momentum {engine} {momentum}",
+        "momentum {scope} {engine} {momentum}",
+        "set momentum of {engine} to {momentum}",
+        "set momentum of {scope} {engine} to {momentum}",
+        "set momentum {engine} to {momentum}",
+        "set momentum {scope} {engine} to {momentum}",
+        "set the momentum of {engine} to {momentum}",
+        "set the momentum of {scope} {engine} to {momentum}"
+      ]
+    },
+    {
+      "name": "ProtocolIntent",
+      "slots": {
+        "protocol": "protocol"
+      },
+      "samples": [
+        "Change Protocol to {protocol}",
+        "Change PyTrain Api Server Protocol to {protocol}",
+        "Change PyTrain Server Protocol to {protocol}",
+        "Set Protocol to {protocol}",
+        "Set PyTrain Api Server Protocol to {protocol}",
+        "Set PyTrain Server Protocol to {protocol}"
+      ]
+    },
+    {
+      "name": "SequenceControlIntent",
+      "slots": {
+        "scope": "scope",
+        "engine": "AMAZON.NUMBER",
+        "state": "on_off"
+      },
+      "samples": [
+        "{state} automatic sequence control for {engine}",
+        "{state} automatic sequence control for {scope} {engine}",
+        "{state} automatic sequence control {engine}",
+        "{state} automatic sequence control {scope} {engine}",
+        "{state} sequence control for {engine}",
+        "{state} sequence control for {scope} {engine}",
+        "{state} sequence control {engine}",
+        "{state} sequence control {scope} {engine}"
+      ]
+    },
+    {
+      "name": "AMAZON.NavigateHomeIntent",
+      "slots": {},
+      "samples": []
+    },
+    {
+      "name": "ResetApiServerIntent",
+      "slots": {},
+      "samples": [
+        "Change my pytrain server",
+        "I want to change my pytrain server",
+        "Please reset my PyTrain Api Server",
+        "Reset my PyTrain Api Server",
+        "Reset my pytrain server",
+        "Reset my api server",
+        "Please reset my pytrain server"
+      ]
+    }
+  ],
+  "types": [
+    {
+      "name": "dialogs",
+      "values": [
+        {
+          "id": "2",
+          "name": {
+            "value": "immediate",
+            "synonyms": [
+              "a. s. a. p.",
+              "ASAP",
+              "immediately",
+              "right away",
+              "now"
+            ]
+          }
+        },
+        {
+          "id": "1",
+          "name": {
+            "value": "dialog",
+            "synonyms": [
+              "delay",
+              "with delay",
+              "with dialog",
+              "delayed"
+            ]
+          }
+        },
+        {
+          "id": "0",
+          "name": {
+            "value": "no dialog",
+            "synonyms": [
+              "no dialog",
+              "no delay",
+              "silent",
+              "with no delay",
+              "with no dialog"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "switch_position",
+      "values": [
+        {
+          "id": "1",
+          "name": {
+            "value": "out",
+            "synonyms": [
+              "spur",
+              "siding",
+              "divergent",
+              "diverge"
+            ]
+          }
+        },
+        {
+          "id": "0",
+          "name": {
+            "value": "thru",
+            "synonyms": [
+              "main line",
+              "main",
+              "through"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "horn_sound",
+      "values": [
+        {
+          "id": "2",
+          "name": {
+            "value": "grade crossing",
+            "synonyms": [
+              "grade crossing signal",
+              "crossing"
+            ]
+          }
+        },
+        {
+          "id": "1",
+          "name": {
+            "value": "whistle",
+            "synonyms": [
+              "steam whistle"
+            ]
+          }
+        },
+        {
+          "id": "0",
+          "name": {
+            "value": "horn"
+          }
+        }
+      ]
+    },
+    {
+      "name": "bell_options",
+      "values": [
+        {
+          "id": "3",
+          "name": {
+            "value": "turn off",
+            "synonyms": [
+              "disable",
+              "off",
+              "quiet",
+              "silence",
+              "deactivate"
+            ]
+          }
+        },
+        {
+          "id": "2",
+          "name": {
+            "value": "turn on",
+            "synonyms": [
+              "enable",
+              "on",
+              "sound",
+              "activate"
+            ]
+          }
+        },
+        {
+          "id": "0",
+          "name": {
+            "value": "toggle"
+          }
+        },
+        {
+          "id": "1",
+          "name": {
+            "value": "ring",
+            "synonyms": [
+              "ding"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "direction",
+      "values": [
+        {
+          "id": "2",
+          "name": {
+            "value": "toggle"
+          }
+        },
+        {
+          "id": "1",
+          "name": {
+            "value": "reverse",
+            "synonyms": [
+              "backwards",
+              "backward"
+            ]
+          }
+        },
+        {
+          "id": "0",
+          "name": {
+            "value": "forward",
+            "synonyms": [
+              "forwards",
+              "normal"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "coupler",
+      "values": [
+        {
+          "id": "1",
+          "name": {
+            "value": "rear coupler",
+            "synonyms": [
+              "rear connector",
+              "back coupler",
+              "back",
+              "rear"
+            ]
+          }
+        },
+        {
+          "id": "0",
+          "name": {
+            "value": "front coupler",
+            "synonyms": [
+              "front connector",
+              "forward coupler",
+              "forward",
+              "front"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "rr_speed",
+      "values": [
+        {
+          "id": "199",
+          "name": {
+            "value": "199"
+          }
+        },
+        {
+          "id": "198",
+          "name": {
+            "value": "198"
+          }
+        },
+        {
+          "id": "197",
+          "name": {
+            "value": "197"
+          }
+        },
+        {
+          "id": "196",
+          "name": {
+            "value": "196"
+          }
+        },
+        {
+          "id": "195",
+          "name": {
+            "value": "195"
+          }
+        },
+        {
+          "id": "194",
+          "name": {
+            "value": "194"
+          }
+        },
+        {
+          "id": "193",
+          "name": {
+            "value": "193"
+          }
+        },
+        {
+          "id": "192",
+          "name": {
+            "value": "192"
+          }
+        },
+        {
+          "id": "191",
+          "name": {
+            "value": "191"
+          }
+        },
+        {
+          "id": "190",
+          "name": {
+            "value": "190"
+          }
+        },
+        {
+          "id": "189",
+          "name": {
+            "value": "189"
+          }
+        },
+        {
+          "id": "188",
+          "name": {
+            "value": "188"
+          }
+        },
+        {
+          "id": "187",
+          "name": {
+            "value": "187"
+          }
+        },
+        {
+          "id": "186",
+          "name": {
+            "value": "186"
+          }
+        },
+        {
+          "id": "185",
+          "name": {
+            "value": "185"
+          }
+        },
+        {
+          "id": "184",
+          "name": {
+            "value": "184"
+          }
+        },
+        {
+          "id": "183",
+          "name": {
+            "value": "183"
+          }
+        },
+        {
+          "id": "182",
+          "name": {
+            "value": "182"
+          }
+        },
+        {
+          "id": "181",
+          "name": {
+            "value": "181"
+          }
+        },
+        {
+          "id": "180",
+          "name": {
+            "value": "180"
+          }
+        },
+        {
+          "id": "179",
+          "name": {
+            "value": "179"
+          }
+        },
+        {
+          "id": "178",
+          "name": {
+            "value": "178"
+          }
+        },
+        {
+          "id": "177",
+          "name": {
+            "value": "177"
+          }
+        },
+        {
+          "id": "176",
+          "name": {
+            "value": "176"
+          }
+        },
+        {
+          "id": "175",
+          "name": {
+            "value": "175"
+          }
+        },
+        {
+          "id": "174",
+          "name": {
+            "value": "174"
+          }
+        },
+        {
+          "id": "173",
+          "name": {
+            "value": "173"
+          }
+        },
+        {
+          "id": "172",
+          "name": {
+            "value": "172"
+          }
+        },
+        {
+          "id": "171",
+          "name": {
+            "value": "171"
+          }
+        },
+        {
+          "id": "170",
+          "name": {
+            "value": "170"
+          }
+        },
+        {
+          "id": "169",
+          "name": {
+            "value": "169"
+          }
+        },
+        {
+          "id": "168",
+          "name": {
+            "value": "168"
+          }
+        },
+        {
+          "id": "167",
+          "name": {
+            "value": "167"
+          }
+        },
+        {
+          "id": "166",
+          "name": {
+            "value": "166"
+          }
+        },
+        {
+          "id": "165",
+          "name": {
+            "value": "165"
+          }
+        },
+        {
+          "id": "164",
+          "name": {
+            "value": "164"
+          }
+        },
+        {
+          "id": "163",
+          "name": {
+            "value": "163"
+          }
+        },
+        {
+          "id": "162",
+          "name": {
+            "value": "162"
+          }
+        },
+        {
+          "id": "161",
+          "name": {
+            "value": "161"
+          }
+        },
+        {
+          "id": "160",
+          "name": {
+            "value": "160"
+          }
+        },
+        {
+          "id": "159",
+          "name": {
+            "value": "159"
+          }
+        },
+        {
+          "id": "158",
+          "name": {
+            "value": "158"
+          }
+        },
+        {
+          "id": "157",
+          "name": {
+            "value": "157"
+          }
+        },
+        {
+          "id": "156",
+          "name": {
+            "value": "156"
+          }
+        },
+        {
+          "id": "155",
+          "name": {
+            "value": "155"
+          }
+        },
+        {
+          "id": "154",
+          "name": {
+            "value": "154"
+          }
+        },
+        {
+          "id": "153",
+          "name": {
+            "value": "153"
+          }
+        },
+        {
+          "id": "152",
+          "name": {
+            "value": "152"
+          }
+        },
+        {
+          "id": "151",
+          "name": {
+            "value": "151"
+          }
+        },
+        {
+          "id": "150",
+          "name": {
+            "value": "150"
+          }
+        },
+        {
+          "id": "149",
+          "name": {
+            "value": "149"
+          }
+        },
+        {
+          "id": "148",
+          "name": {
+            "value": "148"
+          }
+        },
+        {
+          "id": "147",
+          "name": {
+            "value": "147"
+          }
+        },
+        {
+          "id": "146",
+          "name": {
+            "value": "146"
+          }
+        },
+        {
+          "id": "145",
+          "name": {
+            "value": "145"
+          }
+        },
+        {
+          "id": "144",
+          "name": {
+            "value": "144"
+          }
+        },
+        {
+          "id": "143",
+          "name": {
+            "value": "143"
+          }
+        },
+        {
+          "id": "142",
+          "name": {
+            "value": "142"
+          }
+        },
+        {
+          "id": "141",
+          "name": {
+            "value": "141"
+          }
+        },
+        {
+          "id": "140",
+          "name": {
+            "value": "140"
+          }
+        },
+        {
+          "id": "139",
+          "name": {
+            "value": "139"
+          }
+        },
+        {
+          "id": "138",
+          "name": {
+            "value": "138"
+          }
+        },
+        {
+          "id": "137",
+          "name": {
+            "value": "137"
+          }
+        },
+        {
+          "id": "136",
+          "name": {
+            "value": "136"
+          }
+        },
+        {
+          "id": "135",
+          "name": {
+            "value": "135"
+          }
+        },
+        {
+          "id": "134",
+          "name": {
+            "value": "134"
+          }
+        },
+        {
+          "id": "133",
+          "name": {
+            "value": "133"
+          }
+        },
+        {
+          "id": "132",
+          "name": {
+            "value": "132"
+          }
+        },
+        {
+          "id": "131",
+          "name": {
+            "value": "131"
+          }
+        },
+        {
+          "id": "130",
+          "name": {
+            "value": "130"
+          }
+        },
+        {
+          "id": "129",
+          "name": {
+            "value": "129"
+          }
+        },
+        {
+          "id": "128",
+          "name": {
+            "value": "128"
+          }
+        },
+        {
+          "id": "127",
+          "name": {
+            "value": "127"
+          }
+        },
+        {
+          "id": "126",
+          "name": {
+            "value": "126"
+          }
+        },
+        {
+          "id": "125",
+          "name": {
+            "value": "125"
+          }
+        },
+        {
+          "id": "124",
+          "name": {
+            "value": "124"
+          }
+        },
+        {
+          "id": "123",
+          "name": {
+            "value": "123"
+          }
+        },
+        {
+          "id": "122",
+          "name": {
+            "value": "122"
+          }
+        },
+        {
+          "id": "121",
+          "name": {
+            "value": "121"
+          }
+        },
+        {
+          "id": "120",
+          "name": {
+            "value": "120"
+          }
+        },
+        {
+          "id": "119",
+          "name": {
+            "value": "119"
+          }
+        },
+        {
+          "id": "118",
+          "name": {
+            "value": "118"
+          }
+        },
+        {
+          "id": "117",
+          "name": {
+            "value": "117"
+          }
+        },
+        {
+          "id": "116",
+          "name": {
+            "value": "116"
+          }
+        },
+        {
+          "id": "115",
+          "name": {
+            "value": "115"
+          }
+        },
+        {
+          "id": "114",
+          "name": {
+            "value": "114"
+          }
+        },
+        {
+          "id": "113",
+          "name": {
+            "value": "113"
+          }
+        },
+        {
+          "id": "112",
+          "name": {
+            "value": "112"
+          }
+        },
+        {
+          "id": "111",
+          "name": {
+            "value": "111"
+          }
+        },
+        {
+          "id": "110",
+          "name": {
+            "value": "110"
+          }
+        },
+        {
+          "id": "109",
+          "name": {
+            "value": "109"
+          }
+        },
+        {
+          "id": "108",
+          "name": {
+            "value": "108"
+          }
+        },
+        {
+          "id": "107",
+          "name": {
+            "value": "107"
+          }
+        },
+        {
+          "id": "106",
+          "name": {
+            "value": "106"
+          }
+        },
+        {
+          "id": "105",
+          "name": {
+            "value": "105"
+          }
+        },
+        {
+          "id": "104",
+          "name": {
+            "value": "104"
+          }
+        },
+        {
+          "id": "103",
+          "name": {
+            "value": "103"
+          }
+        },
+        {
+          "id": "102",
+          "name": {
+            "value": "102"
+          }
+        },
+        {
+          "id": "101",
+          "name": {
+            "value": "101"
+          }
+        },
+        {
+          "id": "100",
+          "name": {
+            "value": "100"
+          }
+        },
+        {
+          "id": "99",
+          "name": {
+            "value": "99"
+          }
+        },
+        {
+          "id": "98",
+          "name": {
+            "value": "98"
+          }
+        },
+        {
+          "id": "97",
+          "name": {
+            "value": "97"
+          }
+        },
+        {
+          "id": "96",
+          "name": {
+            "value": "96"
+          }
+        },
+        {
+          "id": "95",
+          "name": {
+            "value": "95"
+          }
+        },
+        {
+          "id": "94",
+          "name": {
+            "value": "94"
+          }
+        },
+        {
+          "id": "93",
+          "name": {
+            "value": "93"
+          }
+        },
+        {
+          "id": "92",
+          "name": {
+            "value": "92"
+          }
+        },
+        {
+          "id": "91",
+          "name": {
+            "value": "91"
+          }
+        },
+        {
+          "id": "90",
+          "name": {
+            "value": "90"
+          }
+        },
+        {
+          "id": "89",
+          "name": {
+            "value": "89"
+          }
+        },
+        {
+          "id": "88",
+          "name": {
+            "value": "88"
+          }
+        },
+        {
+          "id": "87",
+          "name": {
+            "value": "87"
+          }
+        },
+        {
+          "id": "86",
+          "name": {
+            "value": "86"
+          }
+        },
+        {
+          "id": "85",
+          "name": {
+            "value": "85"
+          }
+        },
+        {
+          "id": "84",
+          "name": {
+            "value": "84"
+          }
+        },
+        {
+          "id": "83",
+          "name": {
+            "value": "83"
+          }
+        },
+        {
+          "id": "82",
+          "name": {
+            "value": "82"
+          }
+        },
+        {
+          "id": "81",
+          "name": {
+            "value": "81"
+          }
+        },
+        {
+          "id": "80",
+          "name": {
+            "value": "80"
+          }
+        },
+        {
+          "id": "79",
+          "name": {
+            "value": "79"
+          }
+        },
+        {
+          "id": "78",
+          "name": {
+            "value": "78"
+          }
+        },
+        {
+          "id": "77",
+          "name": {
+            "value": "77"
+          }
+        },
+        {
+          "id": "76",
+          "name": {
+            "value": "76"
+          }
+        },
+        {
+          "id": "75",
+          "name": {
+            "value": "75"
+          }
+        },
+        {
+          "id": "74",
+          "name": {
+            "value": "74"
+          }
+        },
+        {
+          "id": "73",
+          "name": {
+            "value": "73"
+          }
+        },
+        {
+          "id": "72",
+          "name": {
+            "value": "72"
+          }
+        },
+        {
+          "id": "71",
+          "name": {
+            "value": "71"
+          }
+        },
+        {
+          "id": "70",
+          "name": {
+            "value": "70"
+          }
+        },
+        {
+          "id": "69",
+          "name": {
+            "value": "69"
+          }
+        },
+        {
+          "id": "68",
+          "name": {
+            "value": "68"
+          }
+        },
+        {
+          "id": "67",
+          "name": {
+            "value": "67"
+          }
+        },
+        {
+          "id": "66",
+          "name": {
+            "value": "66"
+          }
+        },
+        {
+          "id": "65",
+          "name": {
+            "value": "65"
+          }
+        },
+        {
+          "id": "64",
+          "name": {
+            "value": "64"
+          }
+        },
+        {
+          "id": "63",
+          "name": {
+            "value": "63"
+          }
+        },
+        {
+          "id": "62",
+          "name": {
+            "value": "62"
+          }
+        },
+        {
+          "id": "61",
+          "name": {
+            "value": "61"
+          }
+        },
+        {
+          "id": "60",
+          "name": {
+            "value": "60"
+          }
+        },
+        {
+          "id": "59",
+          "name": {
+            "value": "59"
+          }
+        },
+        {
+          "id": "58",
+          "name": {
+            "value": "58"
+          }
+        },
+        {
+          "id": "57",
+          "name": {
+            "value": "57"
+          }
+        },
+        {
+          "id": "56",
+          "name": {
+            "value": "56"
+          }
+        },
+        {
+          "id": "55",
+          "name": {
+            "value": "55"
+          }
+        },
+        {
+          "id": "54",
+          "name": {
+            "value": "54"
+          }
+        },
+        {
+          "id": "53",
+          "name": {
+            "value": "53"
+          }
+        },
+        {
+          "id": "52",
+          "name": {
+            "value": "52"
+          }
+        },
+        {
+          "id": "51",
+          "name": {
+            "value": "51"
+          }
+        },
+        {
+          "id": "50",
+          "name": {
+            "value": "50"
+          }
+        },
+        {
+          "id": "49",
+          "name": {
+            "value": "49"
+          }
+        },
+        {
+          "id": "48",
+          "name": {
+            "value": "48"
+          }
+        },
+        {
+          "id": "47",
+          "name": {
+            "value": "47"
+          }
+        },
+        {
+          "id": "46",
+          "name": {
+            "value": "46"
+          }
+        },
+        {
+          "id": "45",
+          "name": {
+            "value": "45"
+          }
+        },
+        {
+          "id": "44",
+          "name": {
+            "value": "44"
+          }
+        },
+        {
+          "id": "43",
+          "name": {
+            "value": "43"
+          }
+        },
+        {
+          "id": "42",
+          "name": {
+            "value": "42"
+          }
+        },
+        {
+          "id": "41",
+          "name": {
+            "value": "41"
+          }
+        },
+        {
+          "id": "40",
+          "name": {
+            "value": "40"
+          }
+        },
+        {
+          "id": "39",
+          "name": {
+            "value": "39"
+          }
+        },
+        {
+          "id": "38",
+          "name": {
+            "value": "38"
+          }
+        },
+        {
+          "id": "37",
+          "name": {
+            "value": "37"
+          }
+        },
+        {
+          "id": "36",
+          "name": {
+            "value": "36"
+          }
+        },
+        {
+          "id": "35",
+          "name": {
+            "value": "35"
+          }
+        },
+        {
+          "id": "34",
+          "name": {
+            "value": "34"
+          }
+        },
+        {
+          "id": "33",
+          "name": {
+            "value": "33"
+          }
+        },
+        {
+          "id": "32",
+          "name": {
+            "value": "32"
+          }
+        },
+        {
+          "id": "31",
+          "name": {
+            "value": "31"
+          }
+        },
+        {
+          "id": "30",
+          "name": {
+            "value": "30"
+          }
+        },
+        {
+          "id": "29",
+          "name": {
+            "value": "29"
+          }
+        },
+        {
+          "id": "28",
+          "name": {
+            "value": "28"
+          }
+        },
+        {
+          "id": "27",
+          "name": {
+            "value": "27"
+          }
+        },
+        {
+          "id": "26",
+          "name": {
+            "value": "26"
+          }
+        },
+        {
+          "id": "25",
+          "name": {
+            "value": "25"
+          }
+        },
+        {
+          "id": "24",
+          "name": {
+            "value": "24"
+          }
+        },
+        {
+          "id": "23",
+          "name": {
+            "value": "23"
+          }
+        },
+        {
+          "id": "22",
+          "name": {
+            "value": "22"
+          }
+        },
+        {
+          "id": "21",
+          "name": {
+            "value": "21"
+          }
+        },
+        {
+          "id": "20",
+          "name": {
+            "value": "20"
+          }
+        },
+        {
+          "id": "19",
+          "name": {
+            "value": "19"
+          }
+        },
+        {
+          "id": "18",
+          "name": {
+            "value": "18"
+          }
+        },
+        {
+          "id": "17",
+          "name": {
+            "value": "17"
+          }
+        },
+        {
+          "id": "16",
+          "name": {
+            "value": "16"
+          }
+        },
+        {
+          "id": "15",
+          "name": {
+            "value": "15"
+          }
+        },
+        {
+          "id": "14",
+          "name": {
+            "value": "14"
+          }
+        },
+        {
+          "id": "13",
+          "name": {
+            "value": "13"
+          }
+        },
+        {
+          "id": "12",
+          "name": {
+            "value": "12"
+          }
+        },
+        {
+          "id": "11",
+          "name": {
+            "value": "11",
+            "synonyms": [
+              "eleven"
+            ]
+          }
+        },
+        {
+          "id": "10",
+          "name": {
+            "value": "10",
+            "synonyms": [
+              "ten"
+            ]
+          }
+        },
+        {
+          "id": "9",
+          "name": {
+            "value": "9",
+            "synonyms": [
+              "nine"
+            ]
+          }
+        },
+        {
+          "id": "8",
+          "name": {
+            "value": "8",
+            "synonyms": [
+              "eight"
+            ]
+          }
+        },
+        {
+          "id": "7",
+          "name": {
+            "value": "7",
+            "synonyms": [
+              "seven"
+            ]
+          }
+        },
+        {
+          "id": "6",
+          "name": {
+            "value": "6",
+            "synonyms": [
+              "six"
+            ]
+          }
+        },
+        {
+          "id": "5",
+          "name": {
+            "value": "5",
+            "synonyms": [
+              "five"
+            ]
+          }
+        },
+        {
+          "id": "4",
+          "name": {
+            "value": "4",
+            "synonyms": [
+              "four"
+            ]
+          }
+        },
+        {
+          "id": "3",
+          "name": {
+            "value": "3",
+            "synonyms": [
+              "three"
+            ]
+          }
+        },
+        {
+          "id": "2",
+          "name": {
+            "value": "2",
+            "synonyms": [
+              "two"
+            ]
+          }
+        },
+        {
+          "id": "1",
+          "name": {
+            "value": "1",
+            "synonyms": [
+              "one"
+            ]
+          }
+        },
+        {
+          "id": "0",
+          "name": {
+            "value": "0",
+            "synonyms": [
+              "zero"
+            ]
+          }
+        },
+        {
+          "id": "200",
+          "name": {
+            "value": "stop",
+            "synonyms": [
+              "stop and hold",
+              "hold"
+            ]
+          }
+        },
+        {
+          "id": "207",
+          "name": {
+            "value": "highball",
+            "synonyms": [
+              "highball speed",
+              "zoom",
+              "really fast",
+              "max",
+              "maximum"
+            ]
+          }
+        },
+        {
+          "id": "206",
+          "name": {
+            "value": "normal",
+            "synonyms": [
+              "normal speed"
+            ]
+          }
+        },
+        {
+          "id": "205",
+          "name": {
+            "value": "limited",
+            "synonyms": [
+              "limited speed"
+            ]
+          }
+        },
+        {
+          "id": "204",
+          "name": {
+            "value": "medium",
+            "synonyms": [
+              "medium speed"
+            ]
+          }
+        },
+        {
+          "id": "203",
+          "name": {
+            "value": "slow",
+            "synonyms": [
+              "slow speed"
+            ]
+          }
+        },
+        {
+          "id": "202",
+          "name": {
+            "value": "restricted",
+            "synonyms": [
+              "restricted speed"
+            ]
+          }
+        },
+        {
+          "id": "201",
+          "name": {
+            "value": "roll",
+            "synonyms": [
+              "roll speed"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "scope",
+      "values": [
+        {
+          "id": "1",
+          "name": {
+            "value": "train",
+            "synonyms": [
+              "lashup",
+              "lash up",
+              "consist"
+            ]
+          }
+        },
+        {
+          "id": "0",
+          "name": {
+            "value": "engine",
+            "synonyms": [
+              "big boy",
+              "steamer",
+              "switcher",
+              "locomotive",
+              "loco"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "smoke_options",
+      "values": [
+        {
+          "id": "3",
+          "name": {
+            "value": "high",
+            "synonyms": [
+              "dense",
+              "thick",
+              "max",
+              "maximum",
+              "full",
+              "heavy"
+            ]
+          }
+        },
+        {
+          "id": "2",
+          "name": {
+            "value": "medium"
+          }
+        },
+        {
+          "id": "1",
+          "name": {
+            "value": "low",
+            "synonyms": [
+              "enable",
+              "lowest",
+              "wispy",
+              "minimum",
+              "min",
+              "light"
+            ]
+          }
+        },
+        {
+          "id": "4",
+          "name": {
+            "value": "on"
+          }
+        },
+        {
+          "id": "0",
+          "name": {
+            "value": "off",
+            "synonyms": [
+              "disable"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "volume",
+      "values": [
+        {
+          "id": "1",
+          "name": {
+            "value": "decrease",
+            "synonyms": [
+              "lower"
+            ]
+          }
+        },
+        {
+          "id": "0",
+          "name": {
+            "value": "increases",
+            "synonyms": [
+              "raise"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "on_off",
+      "values": [
+        {
+          "id": "0",
+          "name": {
+            "value": "off",
+            "synonyms": [
+              "cancel",
+              "deactivate",
+              "deenergize",
+              "disable",
+              "power down",
+              "power off",
+              "shut down",
+              "shutdown",
+              "turn off"
+            ]
+          }
+        },
+        {
+          "id": "1",
+          "name": {
+            "value": "on",
+            "synonyms": [
+              "activate",
+              "enable",
+              "energize",
+              "light up",
+              "power on",
+              "power up",
+              "start up",
+              "start",
+              "startup",
+              "turn on"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "scope_ex",
+      "values": [
+        {
+          "id": "4",
+          "name": {
+            "value": "route"
+          }
+        },
+        {
+          "id": "3",
+          "name": {
+            "value": "accessory",
+            "synonyms": [
+              "power district",
+              "track",
+              "sensor track",
+              "sensor"
+            ]
+          }
+        },
+        {
+          "id": "2",
+          "name": {
+            "value": "switch",
+            "synonyms": [
+              "turnout"
+            ]
+          }
+        },
+        {
+          "id": "1",
+          "name": {
+            "value": "train",
+            "synonyms": [
+              "consist",
+              "lash up",
+              "lashup"
+            ]
+          }
+        },
+        {
+          "id": "0",
+          "name": {
+            "value": "engine",
+            "synonyms": [
+              "big boy",
+              "steamer",
+              "switcher",
+              "diesel",
+              "locomotive",
+              "loco"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "momentum",
+      "values": [
+        {
+          "id": "7",
+          "name": {
+            "value": "high",
+            "synonyms": [
+              "maximum",
+              "max"
+            ]
+          }
+        },
+        {
+          "id": "5",
+          "name": {
+            "value": "medium high"
+          }
+        },
+        {
+          "id": "3",
+          "name": {
+            "value": "medium"
+          }
+        },
+        {
+          "id": "2",
+          "name": {
+            "value": "medium low"
+          }
+        },
+        {
+          "id": "1",
+          "name": {
+            "value": "low plus"
+          }
+        },
+        {
+          "id": "0",
+          "name": {
+            "value": "low",
+            "synonyms": [
+              "off"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "protocol",
+      "values": [
+        {
+          "id": "443",
+          "name": {
+            "value": "https",
+            "synonyms": [
+              "secure"
+            ]
+          }
+        },
+        {
+          "id": "80",
+          "name": {
+            "value": "http",
+            "synonyms": [
+              "relaxed"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
