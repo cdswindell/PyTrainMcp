@@ -91,7 +91,7 @@ still runs. It is opt-in, preserving terminal behavior, and requires a display
 handler. `close()` restores the original interpreter approval callback.
 
 In a display-backed session, a failed selection leaves the displayed engine
-unchanged but blocks subsequent component controls until a successful voice or
+unchanged but blocks subsequent engine/train controls until a successful voice or
 GUI selection. This prevents a follow-up such as "Start up" from using the old
 engine after a misrecognized name. Global HALT and explicit stop-all/shutdown-all
 remain available. The bridge recognizes its own committed display notification
@@ -108,3 +108,37 @@ cancellation cleanup, stale transcripts, observer isolation, host-selection
 refusal and borrowed-client/runtime lifetime. Bridge tests cover GUI-thread
 notifications and the public PyCab monitor contract without starting a GUI.
 Real microphone, Qt rendering and Deck suspend/resume testing remain separate.
+
+## Layout target references
+
+When target memory is enabled, the interpreter retains at most one switch, route,
+and accessory reference independently of engine/train focus. Successful exact
+state lookups and acknowledged control submissions can establish a reference.
+A list or a query about several components does not choose one. Examples:
+
+- `Throw switch 12 out`, then `throw thru`.
+- `Activate route 2`, then `fire route again`.
+- `Aux1 on accessory 3`, then `aux2 off`.
+
+Manual GUI selections also supply the scope and ID. The reference supplies only
+a target: each request must state a supported action, obtain current identity,
+pass schema/authorization checks, and recheck identity after approval. Missing,
+reassigned, failed, or uncertain targets require a new explicit choice. Nothing
+is automatically retried. `/clear` forgets these references; ordinary engine
+focus changes retain the independent per-scope layout references. Ambiguous
+phrases such as `do it again` do not repeat a previous action.
+
+Word-separating commas on a single-line utterance are ignored for routing, while
+numeric commas and multi-line lists are preserved. The original Heard transcript
+remains visible. This handles `- Throw, switch, 12, through.` without converting
+misrecognized words into commands.
+
+## Ambiguous engine and train selection
+
+An optional `request_roster_search(scope, query)` host callback opens a filtered
+roster when multiple engine/train candidates match. The response lists bounded
+candidate IDs, names and road numbers. It keeps the old target until the operator
+chooses a result; normal host selection notifications adopt that choice. A host
+without this optional capability still receives the candidate text. Resolving an
+engine is distinct from selecting it; model responses that claim an uncommitted
+selection are rejected rather than used as a new control target.

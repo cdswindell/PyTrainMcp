@@ -191,6 +191,7 @@ class LocalVoiceWorker:
                         provider,
                         write=True,
                         request_selection=select,
+                        request_roster_search=bridge.request_roster_search,
                         request_approval=self._ask_approval,
                         is_current=self._valid,
                         follow_control_target=True,

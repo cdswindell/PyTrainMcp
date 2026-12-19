@@ -5,6 +5,7 @@ import re
 
 from .fast_auxiliary import auxiliary_intent
 from .fast_driving import driving_intent
+from .fast_layout import LAYOUT_TOOLS, layout_intent
 from .fast_plans import PreparedControls, plan_scope
 from .fast_sounds_lights import sound_lighting_intent
 from .models import AIError, CommandContext, ModelTurn, ToolCall
@@ -104,7 +105,7 @@ def _selected_control(command: str, context: CommandContext | None):
     return LocalControlSession(tool, args, label)
 
 
-def _single_control(command: str, context: CommandContext | None):
+def _single_control(command: str, context: CommandContext | None, layout_references=None):
     """Plan a complete selected or named intent; never execute a parsed prefix."""
     text = " ".join(command.casefold().strip().split()).rstrip(".!?")
     text = re.sub(r"^please ", "", text)
@@ -115,20 +116,11 @@ def _single_control(command: str, context: CommandContext | None):
         return LocalControlSession("shutdown_all_engines", arguments, "Shutdown all engines")
     if arguments := broadcast_stop_arguments(command):
         return LocalControlSession("stop_all_engines", arguments, "Stop all engines")
-    if match := re.fullmatch(
-        r"(?:(?:set|throw) )?(?:the )?(?:switch|turnout) #?([0-9]{1,2}) "
-        r"(?:to )?(thru|through|straight|out|diverge|diverging)",
-        text,
-    ):
-        address, position = match.groups()
-        position = "thru" if position in ("thru", "through", "straight") else "out"
-        return LocalControlSession(
-            "set_switch", {"tmcc_id": int(address), "position": position}, "Switch " + position
-        )
-    if match := re.fullmatch(r"(?:fire|activate|set|run) (?:the )?route #?([0-9]{1,2})", text):
-        return LocalControlSession(
-            "fire_route", {"tmcc_id": int(match.group(1))}, "Route activation"
-        )
+    if intent := layout_intent(text, layout_references or {}):
+        tool, args, label, identity = intent
+        plan = LocalControlSession(tool, args, label)
+        plan.reference_identity = identity
+        return plan
     if intent := (sound_lighting_intent(text) or driving_intent(text) or auxiliary_intent(text)):
         tool, args, label, owner = intent
         references = {"her", "his", "its", "him", "it"}
@@ -196,17 +188,18 @@ def _single_control(command: str, context: CommandContext | None):
     return LocalControlSession(tool, args, label, resolution=resolution)
 
 
-def local_control(command: str, context: CommandContext | None):
+def local_control(command: str, context: CommandContext | None, *, layout_references=None):
     """Recognize all clauses without executing any prefix or guessing targets."""
     text = " ".join(command.casefold().strip().split()).rstrip(".!?")
     clauses = re.split(r"\s*,?\s+(?:and then|then|and)\s+|;\s*", text)
     if not 1 <= len(clauses) <= 3 or any(not clause for clause in clauses):
         return None
     plans = []
+    references = dict(layout_references or {})
     virtual = context
     previous_layout = False
     for clause in clauses:
-        plan = _single_control(clause, virtual)
+        plan = _single_control(clause, virtual, references)
         if plan is None:
             return None
         if plan.tool in GLOBAL_TOOLS and len(clauses) != 1:
@@ -216,11 +209,13 @@ def local_control(command: str, context: CommandContext | None):
         if previous_layout and plan.inherit:
             return None  # "it" after a switch/route must not silently mean an engine.
         plans.append(plan)
-        previous_layout = scope in ("switch", "route")
-        if not previous_layout:
+        previous_layout = scope in ("switch", "route", "accessory")
+        if previous_layout:
+            references[scope] = {"scope": scope, "tmcc_id": plan.args["tmcc_id"]}
+        else:
             virtual = CommandContext(scope, 1) if plan.resolution is not None else virtual
     needs_preflight = len(plans) > 1 or any(
-        plan_scope(plan) in ("switch", "route")
+        plan.tool in LAYOUT_TOOLS
         or "_smoke" in plan.args
         or plan.args.get("command", "").startswith("engine_sound_labor_")
         for plan in plans

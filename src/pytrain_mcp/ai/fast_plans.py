@@ -4,6 +4,7 @@ import json
 
 from ..backend import BackendError
 from ..catalog import resolve_command
+from .fast_layout import LAYOUT_TOOLS
 from .models import AIError, CommandContext, ModelTurn, ToolCall
 from .tool_policy import GLOBAL_TOOLS
 
@@ -11,7 +12,9 @@ from .tool_policy import GLOBAL_TOOLS
 def layout_identity(data, scope, address):
     row = data.get("component")
     if (
-        not isinstance(row, dict)
+        type(address) is not int
+        or not 1 <= address <= 99
+        or not isinstance(row, dict)
         or row.get("scope") != scope
         or type(row.get("tmcc_id")) is not int
         or row["tmcc_id"] != address
@@ -24,7 +27,7 @@ def layout_identity(data, scope, address):
 def plan_scope(plan):
     if plan.tool in GLOBAL_TOOLS:
         return "broadcast"
-    return {"set_switch": "switch", "fire_route": "route"}.get(plan.tool) or (
+    return LAYOUT_TOOLS.get(plan.tool) or (
         plan.resolution["scope"] if plan.resolution is not None else plan.args["scope"]
     )
 
@@ -77,15 +80,14 @@ class PreparedControls:
                     state = plan.args.pop("_smoke")
                     protocol = row.get("control")
                     if protocol == "legacy":
-                        if state == "on":
-                            raise AIError(
-                                "Specify low, medium or high smoke for this Legacy target."
-                            )
+                        state = "medium" if state == "on" else state
                         command = "smoke_smoke_" + state
-                    else:
-                        if state not in ("on", "off"):
-                            raise AIError("This protocol supports smoke on/off, not a smoke level.")
+                    elif protocol in ("tmcc", "cab-1"):
+                        state = "off" if state == "off" else "on"
                         command = "smoke_engine_smoke_" + state
+                    else:
+                        raise AIError("Smoke control requires a known Legacy or TMCC protocol.")
+                    plan.label = "Smoke " + state
                     plan.args["command"] = command
                 command = plan.args.get("command")
                 if command is not None:
@@ -106,6 +108,9 @@ class PreparedControls:
             else:
                 key = (scope, plan.args["tmcc_id"])
                 identity = layout_identity(data, *key)
+                expected = getattr(plan, "reference_identity", None)
+                if expected is not None and identity != expected:
+                    raise AIError("The remembered layout target changed. Specify its ID again.")
                 if key in self.layout_identities and self.layout_identities[key] != identity:
                     raise AIError("Switch/route identity changed during preflight.")
                 self.layout_identities[key] = identity

@@ -149,12 +149,11 @@ def test_compound_preflights_all_targets_then_submits_in_order(text, tools, addr
     "text",
     [
         "start Biden then start Amtrak",
-        "start Biden then set smoke to on",
         "start Biden then activate route 99",
         "start Biden then switch 0 out",
     ],
 )
-def test_bad_later_target_protocol_or_schema_prevents_all_writes(text):
+def test_bad_later_target_or_schema_prevents_all_writes(text):
     approval = AsyncMock(return_value=True)
     result, backend = asyncio.run(
         run(
@@ -312,9 +311,22 @@ def test_engine_identity_change_between_compound_preflights_blocks_all_writes():
         ("off", "tmcc", "smoke_engine_smoke_off"),
         ("off", "legacy", "smoke_smoke_off"),
         ("high", "legacy", "smoke_smoke_high"),
+        ("hi", "legacy", "smoke_smoke_high"),
+        ("on", "legacy", "smoke_smoke_medium"),
+        ("low", "legacy", "smoke_smoke_low"),
+        ("medium", "legacy", "smoke_smoke_medium"),
+        ("low", "tmcc", "smoke_engine_smoke_on"),
+        ("medium", "tmcc", "smoke_engine_smoke_on"),
+        ("high", "tmcc", "smoke_engine_smoke_on"),
+        ("hi", "tmcc", "smoke_engine_smoke_on"),
+        ("on", "cab-1", "smoke_engine_smoke_on"),
+        ("off", "cab-1", "smoke_engine_smoke_off"),
+        ("low", "cab-1", "smoke_engine_smoke_on"),
+        ("medium", "cab-1", "smoke_engine_smoke_on"),
+        ("high", "cab-1", "smoke_engine_smoke_on"),
     ],
 )
-def test_smoke_selection_uses_reported_protocol_without_guessing_levels(state, protocol, expected):
+def test_smoke_selection_maps_requested_levels_using_reported_protocol(state, protocol, expected):
     backend = layout()
     backend._rows["engine"][-1]["control"] = protocol
     result, backend = asyncio.run(
@@ -448,3 +460,22 @@ def test_layout_identity_reads_keep_response_size_limit(scope, phrase):
         assert "response limit" in result.text
 
     asyncio.run(exercise())
+
+
+def test_unknown_smoke_protocol_blocks_an_entire_compound_before_approval():
+    backend = layout()
+    backend._rows["engine"][-1]["control"] = None
+    approval = AsyncMock(return_value=True)
+    result, backend = asyncio.run(
+        run(
+            ScriptedProvider(),
+            "Start Biden then set smoke on",
+            demo=backend,
+            write=True,
+            fast_controls=True,
+            approve=approval,
+            max_tool_calls=16,
+        )
+    )
+    assert result.status != "completed" and not backend.events
+    approval.assert_not_called()

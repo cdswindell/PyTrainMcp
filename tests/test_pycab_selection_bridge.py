@@ -10,7 +10,7 @@ import pytest
 from mcp import Client
 from test_interpreter import ScriptedProvider
 
-from pytrain_mcp.ai import CommandContext, CommandInterpreter
+from pytrain_mcp.ai import AIError, CommandContext, CommandInterpreter
 from pytrain_mcp.demo import DemoBackend
 from pytrain_mcp.pycab_selection import PyCabSelectionBridge
 from pytrain_mcp.server import create_server
@@ -320,6 +320,32 @@ def test_immediate_host_commit_is_not_mistaken_for_an_external_selection():
         await asyncio.sleep(0)
         external.assert_not_called()
         assert controller.select.await_count == 1  # Only initial host synchronization.
+        await bridge.close()
+
+    asyncio.run(exercise())
+
+
+def test_roster_search_capability_is_optional_and_preserves_selection():
+    async def exercise():
+        monitor = Monitor()
+        bridge = PyCabSelectionBridge(monitor)
+        controller = SimpleNamespace(select=AsyncMock())
+        await bridge.attach(controller)
+        before = monitor.current
+        with pytest.raises(AIError, match="does not support roster search"):
+            await bridge.request_roster_search("engine", "GP35")
+        calls = []
+
+        def search(scope, query):
+            calls.append((scope, query))
+            future = Future()
+            future.set_result(None)
+            return future
+
+        monitor.request_roster_search = search
+        await bridge.request_roster_search("engine", "Union Pacific GP35")
+        assert calls == [("ENGINE", "Union Pacific GP35")]
+        assert monitor.current == before and controller.select.await_count == 1
         await bridge.close()
 
     asyncio.run(exercise())

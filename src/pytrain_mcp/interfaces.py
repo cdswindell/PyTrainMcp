@@ -45,6 +45,12 @@ class SelectionHost(Protocol):
     def request_selection(self, scope: str, tmcc_id: int) -> Future[Any]: ...
 
 
+class RosterSearchHost(SelectionHost, Protocol):
+    """Optional UI capability: show a filtered roster without selecting a row."""
+
+    def request_roster_search(self, scope: str, query: str) -> Future[None]: ...
+
+
 class VoiceEvent(TypedDict, total=False):
     kind: Literal["state", "message", "transcript", "error", "approval"]
     message: str

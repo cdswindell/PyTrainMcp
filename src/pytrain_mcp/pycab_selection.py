@@ -48,7 +48,7 @@ class PyCabSelectionBridge:
         self._unsubscribe = self.monitor.subscribe(self._changed)
         initial = self.monitor.current
         self._revision = initial.revision
-        await controller.select(_context(initial), origin="gui")
+        await self._adopt(initial)
 
     def _changed(self, snapshot):
         own_change = self._expected is not None and _context(snapshot) == self._expected
@@ -68,9 +68,22 @@ class PyCabSelectionBridge:
         context = _context(snapshot)
         if self._expected is not None and context == self._expected:
             return  # Our committed GUI notification; the requester adopts it.
-        task = self._loop.create_task(self._controller.select(context, origin="gui"))
+        task = self._loop.create_task(self._adopt(snapshot))
         self._tasks.add(task)
         task.add_done_callback(self._finished)
+
+    async def _adopt(self, snapshot):
+        scope = getattr(snapshot.scope, "name", snapshot.scope)
+        scope = str(scope).casefold()
+        scope = "accessory" if scope == "acc" else scope
+        select = getattr(self._controller, "select_layout", None)
+        if scope in ("switch", "route", "accessory") and callable(select):
+            address = snapshot.tmcc_id
+            if type(address) is not int or not 1 <= address <= 99:
+                address = None
+            await select(scope, address, origin="gui")
+        else:
+            await self._controller.select(_context(snapshot), origin="gui")
 
     def _finished(self, task):
         self._tasks.discard(task)
@@ -80,6 +93,19 @@ class PyCabSelectionBridge:
             pass
         except Exception as exc:
             log.warning("PyCab selection synchronization failed (%s).", type(exc).__name__)
+
+    async def request_roster_search(self, scope, query):
+        if self._closed or self._controller is None:
+            raise AIError("PyCab roster search is unavailable.")
+        request = getattr(self.monitor, "request_roster_search", None)
+        if not callable(request):
+            raise AIError("This PyCab build does not support roster search requests.")
+        try:
+            await asyncio.wrap_future(request(scope.upper(), query))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            raise AIError("PyCab could not open the requested roster search.") from None
 
     async def request_selection(self, context):
         if self._closed or self._controller is None:

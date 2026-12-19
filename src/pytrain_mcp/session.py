@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .ai import AIError, CommandContext, CommandInterpreter, InterpretationResult
+from .ai.fast_layout import LAYOUT_TOOLS
+from .ai.models import AmbiguousSelection
 from .ai.tool_policy import GLOBAL_TOOLS
 
 log = logging.getLogger(__name__)
@@ -141,6 +143,7 @@ class SessionController:
         echo: bool = False,
         set_echo: Callable[[bool], Awaitable[bool]] | None = None,
         request_selection: Callable[[CommandContext], Awaitable[CommandContext]] | None = None,
+        request_roster_search: Callable[[str, str], Awaitable[None]] | None = None,
         on_event: Callable[[SessionEvent], None] | None = None,
         follow_control_target: bool = False,
     ):
@@ -152,6 +155,7 @@ class SessionController:
         self.demo, self._echo = demo, echo
         self._set_echo = set_echo
         self._request_selection = request_selection
+        self._request_roster_search = request_roster_search
         self._on_event = on_event
         self._follow_control_target = follow_control_target
         self._original_approve = None
@@ -202,7 +206,11 @@ class SessionController:
     async def _approve_focused_target(self, invocation):
         if self._original_approve is None:
             return False
-        if self._selection_failed and invocation.name not in GLOBAL_TOOLS:
+        if (
+            self._selection_failed
+            and invocation.name not in GLOBAL_TOOLS
+            and invocation.name not in LAYOUT_TOOLS
+        ):
             return False
         if self._follow_control_target and invocation.arguments.get("scope") in ("engine", "train"):
             context = CommandContext(invocation.arguments["scope"], invocation.arguments["tmcc_id"])
@@ -267,6 +275,17 @@ class SessionController:
     async def select(self, context: CommandContext | None, *, origin="application") -> bool:
         """Adopt a host GUI selection; never call the selection-request hook."""
         return await self._change_selection(context, origin=origin)
+
+    async def select_layout(self, scope, address, *, origin="gui"):
+        """Adopt a host layout selection without changing any operating component."""
+        if scope not in ("switch", "route", "accessory"):
+            raise ValueError("Choose switch, route, or accessory scope.")
+        if address is not None and (type(address) is not int or not 1 <= address <= 99):
+            raise ValueError("Layout component IDs must be between 1 and 99.")
+        if await self._change_selection(None, origin=origin):
+            self.interpreter.adopt_layout_selection(scope, address)
+            return True
+        return False
 
     async def clear(self):
         return await self._change_selection(None, clear_all=True)
@@ -336,6 +355,14 @@ class SessionController:
         # negations, numeric signs and multi-line/list output unchanged.
         if "\n" not in text and "\r" not in text:
             text = re.sub(r"^-[ \t]+(?=[A-Za-z])", "", text, count=1)
+            # The recognizer can separate command words with commas. Preserve
+            # commas between digits, including numeric/grouping punctuation.
+            text = re.sub(
+                r"(?<=[A-Za-z0-9]),(?=[ \t]+[A-Za-z])|"
+                r"(?<=[A-Za-z]),(?=[ \t]+[0-9])",
+                "",
+                text,
+            )
         command = text
         if navigation and text.casefold() in {"/quit", "quit", "q"}:
             return SessionResponse("quit")
@@ -348,6 +375,11 @@ class SessionController:
                 await self._requested_selection(context)
             except (AIError, ValueError) as exc:
                 self._selection_failed = True
+                if isinstance(exc, AmbiguousSelection) and self._request_roster_search is not None:
+                    try:
+                        await self._request_roster_search(exc.scope, exc.query)
+                    except Exception:
+                        log.warning("Could not open the host roster search.")
                 if self._request_selection is None:
                     self._commit_selection(None, origin="command")
                 else:
@@ -399,6 +431,16 @@ class SessionController:
                 self.interpreter.clear_reference()
                 return SessionResponse("error", str(exc), True)
             return SessionResponse("selection")
+        if re.fullmatch(
+            r"(?:please )?(?:do (?:it|that)(?: again)?|"
+            r"repeat(?: (?:it|that|the last command))?)[.!?]*",
+            text.casefold(),
+        ):
+            return SessionResponse(
+                "error",
+                "Specify the action to perform; a previous command is not repeated.",
+                True,
+            )
         started = time.perf_counter()
         try:
             result = await self.interpreter.execute(command, context=self._selection)
@@ -414,7 +456,50 @@ class SessionController:
             )
         for phase, seconds in result.timings:
             self._emit(SessionEvent("timing", phase=phase, seconds=seconds))
-        if self._selection_failed and result.status == "blocked":
+        claims_selection = re.match(
+            r"^(?:(?:i(?: have|['’]ve)?|we(?: have|['’]ve)?)\s+)?"
+            r"(?:successfully\s+)?(?:selected|chosen|now showing|displaying)\b",
+            result.text.strip().lstrip("*_# \t"),
+            re.IGNORECASE,
+        )
+        if (
+            result.status == "completed"
+            and not result.local_control
+            and claims_selection
+            and all(event.invocation.read_only for event in result.executions)
+        ):
+            resolved = {
+                (row.get("scope"), row.get("tmcc_id"))
+                for event in result.executions
+                if event.invocation.name == "resolve_engine"
+                for row in [
+                    event.output.get("selected") if isinstance(event.output, dict) else None
+                ]
+                if isinstance(row, dict)
+            }
+            current = (self._selection.scope, self._selection.tmcc_id) if self._selection else None
+            if current is None or resolved != {current}:
+                self._selection_failed = True
+                self.interpreter.clear_reference()
+                if self._request_selection is None:
+                    self._commit_selection(None, origin="command")
+                return SessionResponse(
+                    "error",
+                    "The engine was resolved, but the displayed selection did not change. "
+                    "Use 'Select engine ID' or choose from the roster before issuing controls.",
+                    True,
+                )
+        if (
+            self._selection_failed
+            and result.status == "blocked"
+            and any(
+                event.status == "blocked"
+                and not event.invocation.read_only
+                and event.invocation.name not in GLOBAL_TOOLS
+                and event.invocation.name not in LAYOUT_TOOLS
+                for event in result.executions
+            )
+        ):
             return SessionResponse(
                 "result",
                 "The previous selection failed. Select an engine/train successfully "

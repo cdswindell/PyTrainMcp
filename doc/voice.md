@@ -404,3 +404,11 @@ Use the separate [speech benchmark](speech-benchmark.md) to record reusable test
 phrases and compare OpenAI, Vosk and CPU faster-whisper. It records/replays audio
 without creating a layout-control session. Benchmark recordings persist on disk;
 normal voice-console audio remains in memory.
+
+### Smoke levels across protocols
+
+The local planner maps `smoke on` to medium for Legacy engines; off, low, medium,
+and high retain their levels. `Hi` is an alias for high. TMCC1/CAB-1 engines map
+low/medium/high to on, and off to off. The reported protocol is required; unknown
+protocols block the request. This normalization changes only the smoke command.
+Native tool/backend validation still rejects unsupported exact protocol commands.

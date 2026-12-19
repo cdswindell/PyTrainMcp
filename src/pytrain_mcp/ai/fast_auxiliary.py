@@ -16,11 +16,12 @@ def auxiliary_intent(text):
                 owner,
             )
     smoke = None
-    if match := re.fullmatch(r"(?:turn|set) (.+?) (?:to )?(on|off|low|medium|high)", text):
+    if match := re.fullmatch(r"(?:turn|set) (.+?) (?:to )?(on|off|low|medium|high|hi)", text):
         smoke, state = match.groups()
     elif match := re.fullmatch(r"turn (on|off) (.+)", text):
         state, smoke = match.groups()
     if smoke is not None and (prop := target_property(smoke, "smoke")):
+        state = "high" if state == "hi" else state
         return "control_engine_effect", {"_smoke": state}, "Smoke " + state, prop[1]
     if match := re.fullmatch(r"(?:make (.+?) )?(louder|quieter)", text):
         owner, value = match.groups()

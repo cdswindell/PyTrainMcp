@@ -8,6 +8,20 @@ class AIError(RuntimeError):
     """Safe error suitable for displaying to a user."""
 
 
+class AmbiguousSelection(AIError):
+    """Several verified candidates need an operator choice, not a guessed selection."""
+
+    def __init__(self, scope: str, query: str, choices: tuple[str, ...]):
+        self.scope, self.query = scope, query
+        super().__init__(
+            "Several "
+            + scope
+            + "s match: "
+            + "; ".join(choices)
+            + ". Choose from the roster or specify a TMCC ID."
+        )
+
+
 @dataclass(frozen=True)
 class CommandContext:
     """Optional selection supplied by the host, not an AI-generated selection."""
