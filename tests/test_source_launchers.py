@@ -19,18 +19,24 @@ VOICE = ROOT / "cli" / "pytrain-voice.py"
 
 
 @pytest.mark.parametrize("launcher", [CHAT, SERVER, VOICE])
-def test_source_launcher_uses_checkout_from_other_directory(launcher, tmp_path):
+def test_source_launcher_uses_checkout_and_forwards_arguments_from_other_directory(
+    launcher, tmp_path
+):
     # -I excludes PYTHONPATH and the current working directory. The launcher
     # itself must make the source package importable, even if a wheel is installed.
     code = """
 import runpy
 import sys
 
-sys.argv = [sys.argv[1], "--help"]
-try:
-    runpy.run_path(sys.argv[0], run_name="__main__")
-except SystemExit as exc:
-    assert exc.code == 0
+launcher = sys.argv[1]
+for args, expected in ((["--help"], 0), (["-client", "-base"], 2)):
+    sys.argv = [launcher, *args]
+    try:
+        runpy.run_path(launcher, run_name="__main__")
+    except SystemExit as exc:
+        assert exc.code == expected, (args, exc.code)
+    else:
+        raise AssertionError("Launcher must exit for help or conflicting modes")
 print(sys.modules["pytrain_mcp"].__file__)
 """
     result = subprocess.run(
@@ -42,22 +48,10 @@ print(sys.modules["pytrain_mcp"].__file__)
     )
     assert result.returncode == 0, result.stderr
     assert "usage:" in result.stdout
+    assert "not allowed with argument" in result.stderr
     assert Path(result.stdout.splitlines()[-1]).resolve() == (
         ROOT / "src" / "pytrain_mcp" / "__init__.py"
     )
-
-
-@pytest.mark.parametrize("launcher", [CHAT, SERVER, VOICE])
-def test_source_launcher_forwards_startup_arguments(launcher, tmp_path):
-    result = subprocess.run(
-        [sys.executable, str(launcher), "-client", "-base"],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    assert result.returncode == 2
-    assert "not allowed with argument" in result.stderr
 
 
 def test_source_chat_passes_sibling_server_to_console(monkeypatch):
