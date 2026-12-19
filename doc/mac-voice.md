@@ -8,21 +8,27 @@ using a literal key in the configured `.env` file and the existing availability 
 
 ## Private build
 
-Extract `PyCabMacVoicePilot.zip` in Downloads. From Terminal:
+Extract `PyCabMacVoicePilot-0.9.0.zip` in Downloads. Keep any older pilot folder
+until this one is tested; its `.env` and configuration are not copied into the ZIP. From Terminal:
 
 ```bash
-cd ~/Downloads/PyCabMacVoicePilot
+cd ~/Downloads/PyCabMacVoicePilot-0.9.0
 bash run-pycab-voice-pilot.sh
 ```
 
 Python 3.11 or newer is required. Set `PYCAB_PYTHON` to the intended interpreter
 if `python3` points elsewhere. The launcher creates its own `.venv`, installs the
-supplied wheels, and does not replace an existing PyCab installation. Close other
+supplied PyCab/no-GPIO wheels and published `pytrain-mcp[openai,local-voice]==0.9.0`
+from PyPI. It verifies the installed MCP version before preparation and launch.
+An old bundled MCP wheel is never installed. It does not replace an existing
+PyCab installation. Close other
 PyCab windows before testing. It discovers your existing PyTrain server as a client.
 The pilot ZIP built on Apple Silicon contains ARM64 native binaries; Intel Macs
 need native binaries built on Intel using the scripts below.
 
-The first launch provisions the pinned GGML small.en model into
+The Python library contains no speech model or native GPU runtime. The pilot
+contains the separate Metal runtime. The first launch provisions the pinned
+GGML small.en model (about 488 MB) into
 `~/.cache/pytrain-voice/ggml-small.en`. Complete verified caches cause no model
 network request on subsequent launches or pilot updates. Set `PYCAB_VOICE_CACHE`
 to reuse a different cache. Configuration is written to `voice.json` in the pilot
@@ -48,6 +54,32 @@ shell launcher rather than double-clicking that internal app. A future signed Ma
 release must retain the microphone purpose and appropriate signing/entitlements.
 The normal Mac cab and `-deck` preview can both use `-voice-config`; Pi cab/layout
 interfaces retain their existing behavior and have no voice UI by default.
+
+To install and verify the pilot without starting the GUI or connecting to a
+layout, use `PYCAB_VOICE_PREPARE_ONLY=1 bash run-pycab-voice-pilot.sh`.
+
+## First live test
+
+Close other PyCab windows, then run the launcher. If using cloud text fallback,
+pass the absolute path to your existing `.env` as the single argument; keep the key
+out of the command itself. Without that file, supported local commands still work.
+Expect `Using published pytrain-mcp 0.9.0` and `Using verified cached model.` if
+the model was already prepared. Allow the model preparation on a first install.
+
+1. Hold F8 or the on-screen microphone button and say "Select my Amtrak switcher."
+   Release to submit, then verify the displayed engine is 737 before continuing.
+2. Say "Ring the bell once", then "Start up silently" and "Shut her down silently".
+   Each uses the local command path without an approval prompt.
+3. Select a different engine in the GUI and ring its bell to verify synchronization.
+4. When ready to test movement, request a low speed, reduce it, and stop. Speed
+   increases submit directly; the configured backend limits still apply.
+5. Say "All stop" to test global HALT. The other exact aliases are "Emergency",
+   "Emergency shutdown", and "Houston, we have a problem".
+6. Close the window, relaunch, and verify the model is reused from the cache.
+
+Record the transcript and displayed target for any unexpected behavior. Mac
+microphone recognition and physical outcomes require this manual live test;
+automated checks use fake audio or saved clips and simulated command delivery.
 
 ## Native source builds
 

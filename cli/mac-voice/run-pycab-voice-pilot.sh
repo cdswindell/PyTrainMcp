@@ -29,23 +29,32 @@ PY
 if [[ ! -x .venv/bin/python ]]; then
     "$python_bin" -m venv .venv
 fi
-# Accept the supplied package version, including older private pilot bundles.
-mcp_wheels=(wheels/pytrain_mcp-*-py3-none-any.whl)
-if [[ "${#mcp_wheels[@]}" -ne 1 || ! -f "${mcp_wheels[0]}" ]]; then
-    echo "Expected exactly one bundled pytrain-mcp wheel." >&2
-    exit 2
-fi
-mcp_wheel="${mcp_wheels[0]}"
+# The GUI remains a private test wheel; MCP is the exact published release.
 cab_wheel="$(.venv/bin/python -c 'import json; print(json.load(open("pilot-build.json"))["pycab_wheel"])')"
-.venv/bin/python -m pip install --disable-pip-version-check -c pilot-constraints.txt \
-    "${mcp_wheel}[openai,local-voice]" \
-    "$cab_wheel" wheels/pytrain_ogr_nogpio-2.20.1-*.whl
+.venv/bin/python -m pip install --disable-pip-version-check --index-url https://pypi.org/simple \
+    -c pilot-constraints.txt "pytrain-mcp[openai,local-voice]==0.9.0" \
+    "${cab_wheel}[voice]" wheels/pytrain_ogr_nogpio-2.20.1-*.whl
+# Refresh private GUI builds even when a development version is reused.
 .venv/bin/python -m pip install --disable-pip-version-check --force-reinstall --no-deps \
-    "$mcp_wheel" "$cab_wheel"
+    "$cab_wheel"
 .venv/bin/python -m pip check
+.venv/bin/python - <<'PYCODE'
+from importlib.metadata import version
+
+from pytrain_mcp.version import get_version
+
+expected = "0.9.0"
+if version("pytrain-mcp") != expected or get_version() != expected:
+    raise SystemExit("Expected installed pytrain-mcp 0.9.0; refusing to start the pilot.")
+print("Using published pytrain-mcp " + expected)
+PYCODE
 prepare=(--root "$pilot_dir" --cache "${PYCAB_VOICE_CACHE:-$HOME/.cache/pytrain-voice}")
 if [[ "$#" == 1 ]]; then prepare+=(--env-file "$1"); fi
 .venv/bin/python -m pytrain_mcp.mac_voice "${prepare[@]}"
+if [[ "${PYCAB_VOICE_PREPARE_ONLY:-0}" == 1 ]]; then
+    echo 'Mac voice pilot prepared; GUI not started.'
+    exit 0
+fi
 libpython="$(.venv/bin/python -c 'from pytrain_mcp.mac_voice import python_library; print(python_library())')"
 echo 'Hold F8 or the on-screen button to talk. Allow microphone access if asked.'
 exec "$pilot_dir/PyCabVoice.app/Contents/MacOS/PyCabVoice" "$libpython" \
