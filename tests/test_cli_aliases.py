@@ -89,3 +89,21 @@ def test_chat_single_dash_selection_conflict_is_rejected():
     with pytest.raises(SystemExit) as exc:
         chat._parse_args(["-engine", "37", "-train", "1"])
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("program", ["pytrain-mcp", "pytrain-chat", "pytrain-voice"])
+def test_all_standalone_programs_default_to_client_discovery(program):
+    from pytrain_mcp.voice import _voice_options
+
+    args = (
+        parse_server([])
+        if program == "pytrain-mcp"
+        else chat._parse_args(
+            [],
+            prog=program,
+            configure_parser=_voice_options if program == "pytrain-voice" else None,
+        )
+    )
+    assert args.discover is True
+    assert args.base is None and args.server is None and args.demo is False
+    assert args.write is False

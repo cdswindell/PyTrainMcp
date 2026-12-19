@@ -67,9 +67,9 @@ Choose exactly one startup mode:
 
 The PyTrain-style aliases `-client`, `-server`, and `-base` are accepted.
 Add `-ser2` to Base mode to also attach LCS SER2, or use `-echo` and
-`-debug` for native diagnostics in stderr. The standalone MCP server still
-requires an explicit connection mode, unlike `pytrain-chat` which defaults
-to PyTrain client discovery.
+`-debug` for native diagnostics in stderr. With no connection arguments,
+`pytrain-mcp`, `pytrain-chat`, and `pytrain-voice` all default to client mode with
+automatic PyTrain server discovery. Direct Base/server mode remains explicit.
 
 Add `--startup-timeout 60` if initial live synchronization needs more than the
 default 30 seconds. This option is a PyTrain startup timeout; the AI host may

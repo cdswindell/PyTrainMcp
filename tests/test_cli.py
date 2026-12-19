@@ -4,6 +4,7 @@ import asyncio
 import os
 import subprocess
 import sys
+from unittest.mock import AsyncMock
 
 import pytest
 from mcp import Client
@@ -17,7 +18,6 @@ from pytrain_mcp.demo import DemoBackend
 @pytest.mark.parametrize(
     "args",
     [
-        [],
         ["--server", "localhost", "--demo"],
         ["--base", "127.0.0.1", "--discover"],
         ["--base", "-client"],
@@ -29,7 +29,7 @@ from pytrain_mcp.demo import DemoBackend
         ["--demo", "--startup-timeout", "0"],
     ],
 )
-def test_requires_one_explicit_mode_and_valid_timeout(args):
+def test_rejects_conflicting_modes_and_invalid_timeout(args):
     with pytest.raises(SystemExit) as exc:
         _parse_args(args)
     assert exc.value.code == 2
@@ -70,16 +70,20 @@ def test_stdio_demo():
     asyncio.run(run())
 
 
-def test_cli_rejects_missing_mode_without_stdout():
-    result = subprocess.run(
-        [sys.executable, "-m", "pytrain_mcp"],
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert result.returncode == 2
-    assert not result.stdout
-    assert "usage:" in result.stderr
+@pytest.mark.parametrize("options", [[], ["-write"], ["-echo"]])
+def test_default_client_discovery_reaches_startup_without_starting_a_base(monkeypatch, options):
+    from pytrain_mcp import __main__ as module
+    from pytrain_mcp import environment
+
+    serve = AsyncMock()
+    monkeypatch.setattr(module, "_serve", serve)
+    monkeypatch.setattr(environment, "load_environment", lambda *_args: None)
+    assert module.main(options) == 0
+    serve.assert_awaited_once()
+    args = serve.call_args.args[0]
+    assert args.discover is True
+    assert args.base is None and args.server is None and args.demo is False
+    assert args.write is ("-write" in options)
 
 
 def test_invalid_live_endpoint_is_rejected_before_native_startup():

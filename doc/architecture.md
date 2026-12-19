@@ -134,8 +134,9 @@ in-memory demo MCP client. The source console explicitly starts its sibling
 also imports the checkout rather than an installed version. Installed console
 entry points continue to use the module launcher. Without a mode flag it discovers a PyTrain server.
 Both launchers share a bounded startup-options parser, including explicit
-Base discovery, optional SER2 and native echo/debug; the standalone MCP
-launcher continues to require an explicit mode. Native diagnostics remain
+Base discovery, optional SER2 and native echo/debug. The standalone MCP server,
+chat console and voice console all default to client discovery when no connection
+mode is specified; Base/server mode remains explicit. Native diagnostics remain
 separate from the stdio protocol. Both terminal adapters now use the
 [shared session controller](session-controller.md). A PyCab voice adapter can use
 the embedded server and this controller, with GUI selection synchronized through

@@ -1,4 +1,4 @@
-"""Launch a local stdio MCP server with an explicit layout connection mode."""
+"""Launch a local stdio MCP server, defaulting to PyTrain client discovery."""
 
 import argparse
 import asyncio
@@ -36,7 +36,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "-h", "-help", "--help", action="help", help="Show this help message and exit."
     )
-    add_connection_options(parser, require_mode=True)
+    add_connection_options(parser, require_mode=False)
+    parser.epilog = "With no connection options, discover an existing PyTrain server (client mode)."
     parser.add_argument(
         "-startup-timeout",
         "--startup-timeout",
@@ -49,7 +50,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "-write", "--write", action="store_true", help="Enable layout control tools."
     )
     add_version_argument(parser)
-    return finalize_connection_options(parser, parser.parse_args(argv), default_client=False)
+    return finalize_connection_options(parser, parser.parse_args(argv), default_client=True)
 
 
 def _configure_native_logging() -> None:

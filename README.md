@@ -118,7 +118,9 @@ python cli/pytrain-mcp.py -base -ser2          # Also connect to an LCS SER2 mod
 The standalone MCP launcher accepts the PyTrain-style aliases `-client`,
 `-server`, and `-base` alongside its existing long options. Add `-echo`
 or `-debug` for native diagnostics (written to stderr, not the MCP stream).
-It still requires an explicit connection mode.
+With no connection arguments, `pytrain-mcp`, `pytrain-chat`, and `pytrain-voice`
+all default to client mode and automatically discover an existing PyTrain server.
+They do not start a Base/server connection unless explicitly requested with `-base`.
 
 **Direct Base mode starts its own PyTrain server.** Do not select this mode if a
 PyTrain server is already controlling that Base. For the initial test, use the
