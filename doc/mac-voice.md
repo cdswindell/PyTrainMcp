@@ -39,7 +39,9 @@ Copy your existing `.env` into the pilot folder, or pass its absolute path as th
 launcher's single argument, to enable optional text interpretation. No key is
 required for local recognition and supported local commands.
 
-Hold F8 or the on-screen button to record; release to send. Recording is bounded
+Voice is already enabled by the pilot launcher; there is no separate on/off
+switch. At the bottom of PyCab, hold **Hold to talk / F8** to record and release
+to send. Use **fn + F8** if your Mac keyboard assigns media controls to F8. Recording is bounded
 to 20 seconds and held in memory. First use may request macOS microphone access.
 After allowing access, hold the button again: granting permission never starts a
 recording automatically. Denied access reports an instruction to use macOS System
