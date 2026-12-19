@@ -109,18 +109,34 @@ def test_pytrain_version_comes_from_imported_runtime_and_missing_dependency_is_c
 @pytest.mark.parametrize(
     "launcher", ["pytrain-mcp.py", "pytrain-chat.py", "pytrain-voice.py", "benchmark-speech.py"]
 )
-@pytest.mark.parametrize("flag", ["-v", "-version", "--version"])
-def test_source_launchers_print_versions_without_credentials_or_connection(
-    tmp_path, launcher, flag
-):
+def test_source_launchers_print_versions_without_credentials_or_connection(tmp_path, launcher):
     root = Path(__file__).resolve().parents[1]
+    # Each launcher still runs outside the checkout in a real child process.
+    # Parser tests above cover every flag independently; reuse only the child's
+    # imports when exercising the aliases through the actual wrapper.
+    code = """
+import runpy
+import sys
+
+launcher = sys.argv[1]
+for flag in ("-v", "-version", "--version"):
+    sys.argv = [launcher, flag]
+    try:
+        runpy.run_path(launcher, run_name="__main__")
+    except SystemExit as exc:
+        assert exc.code == 0
+    else:
+        raise AssertionError("Version must exit")
+"""
     result = subprocess.run(
-        [sys.executable, str(root / "cli" / launcher), flag],
+        [sys.executable, "-c", code, str(root / "cli" / launcher)],
         cwd=tmp_path,
         capture_output=True,
         text=True,
         timeout=20,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert " (PyTrain " in result.stdout
+    lines = result.stdout.splitlines()
+    assert len(lines) == 3 and len(set(lines)) == 1
+    assert " (PyTrain " in lines[0]
     assert result.stderr == ""
