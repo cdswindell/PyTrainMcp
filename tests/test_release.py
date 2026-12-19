@@ -60,6 +60,8 @@ def distributions(root, extra=None, omit=None):
 
 
 def test_release_prerelease_identity_and_portable_artifacts(project):
+    # Tag pushes derive prerelease status directly from the package version.
+    validate_tag(project, "v0.2.0a1")
     validate_tag(project, "v0.2.0a1", True)
     validate_artifacts(project, distributions(project))
     with pytest.raises(ValueError, match="status"):
@@ -92,22 +94,44 @@ def test_release_requires_type_marker_and_matching_metadata(project):
         validate_artifacts(project, dist)
 
 
-def test_publish_requires_an_official_release_and_uses_only_verified_artifacts():
+def test_publish_requires_a_new_version_tag_and_uses_only_verified_artifacts():
     root = Path(__file__).resolve().parents[1]
     workflow = yaml.load(
         (root / ".github/workflows/publish.yml").read_text(), Loader=yaml.BaseLoader
     )
-    assert workflow["on"]["release"]["types"] == ["published"]
+    assert workflow["on"]["push"] == {"tags": ["v*"]}
+    assert "release" not in workflow["on"]
     assert "workflow_dispatch" in workflow["on"]
     assert workflow["permissions"] == {"contents": "read"}
     verify, build, publish = (workflow["jobs"][name] for name in ("verify", "build", "publish"))
     assert verify["strategy"]["matrix"]["python-version"] == ["3.11", "3.12", "3.13", "3.14"]
+    assert any(
+        step.get("run") == 'python -m pip install ".[dev,openai]" "pytrain-ogr-nogpio==2.20.1"'
+        for step in verify["steps"]
+    )
+    test_step = next(step for step in verify["steps"] if step.get("run") == "python -m pytest")
+    assert test_step["env"] == {
+        "PYTRAIN_MCP_REQUIRE_NATIVE_TESTS": "1",
+        "PYTRAIN_MCP_REQUIRE_OPENAI_TESTS": "1",
+    }
     assert build["needs"] == "verify" and publish["needs"] == "build"
+    assert verify["if"] == (
+        "github.event_name == 'workflow_dispatch' || "
+        "(github.event.created == true && github.event.deleted == false)"
+    )
+    guard = next(
+        step for step in verify["steps"] if step.get("name", "").startswith("Verify release")
+    )
+    assert guard["if"] == "github.event_name == 'push'"
+    assert guard["env"] == {"RELEASE_TAG": "${{ github.ref_name }}"}
+    assert 'python tools/check_release.py --tag "$RELEASE_TAG"' in guard["run"]
+    assert "git merge-base --is-ancestor HEAD origin/master" in guard["run"]
     # Every validation/build job uses the immutable event commit, not a movable tag.
     assert verify["steps"][0]["with"]["ref"] == "${{ github.sha }}"
     assert build["steps"][0]["with"]["ref"] == "${{ github.sha }}"
     assert publish["if"] == (
-        "github.event_name == 'release' && github.event.action == 'published' "
+        "github.event_name == 'push' && github.event.created == true "
+        "&& github.event.deleted == false && startsWith(github.ref, 'refs/tags/v') "
         "&& github.repository == 'cdswindell/PyTrainMcp'"
     )
     assert publish["environment"]["name"] == "pypi"
@@ -118,3 +142,11 @@ def test_publish_requires_an_official_release_and_uses_only_verified_artifacts()
     assert publish["steps"][0]["with"]["name"] == "python-distributions"
     assert publish["steps"][-1]["uses"] == "pypa/gh-action-pypi-publish@release/v1"
     assert publish["steps"][-1]["with"] == {"attestations": "true"}
+
+
+def test_final_version_tag_does_not_require_a_github_release(project):
+    path = project / "pyproject.toml"
+    path.write_text(path.read_text().replace("0.2.0a1", "0.2.0"))
+    validate_tag(project, "v0.2.0")
+    with pytest.raises(ValueError, match="exactly match"):
+        validate_tag(project, "v0.2.1")

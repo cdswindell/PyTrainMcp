@@ -23,11 +23,11 @@ def project_version(root: Path) -> Version:
     return version
 
 
-def validate_tag(root: Path, tag: str, prerelease: bool) -> None:
+def validate_tag(root: Path, tag: str, prerelease: bool | None = None) -> None:
     version = project_version(root)
     if tag != f"v{version}":
         raise ValueError("Release tag must exactly match v plus the project version.")
-    if prerelease is not version.is_prerelease:
+    if prerelease is not None and prerelease is not version.is_prerelease:
         raise ValueError("GitHub prerelease status must match the package version.")
 
 
@@ -114,12 +114,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--tag")
-    parser.add_argument("--prerelease", choices=("true", "false"), default="false")
+    parser.add_argument("--prerelease", choices=("true", "false"))
     parser.add_argument("--dist", type=Path)
     args = parser.parse_args(argv)
     project_version(args.root)
     if args.tag is not None:
-        validate_tag(args.root, args.tag, args.prerelease == "true")
+        validate_tag(
+            args.root,
+            args.tag,
+            None if args.prerelease is None else args.prerelease == "true",
+        )
     if args.dist is not None:
         validate_artifacts(args.root, args.dist)
     print("Release metadata and requested artifacts verified; nothing was published.")
