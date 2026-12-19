@@ -1,7 +1,7 @@
 # Mac local voice pilot
 
 Mac voice uses the same warm small.en worker, roster hints, command session,
-selection checks and speed-increase approval policy as the Steam Deck. The native
+selection checks and direct command submission as the Steam Deck. The native
 backend is explicitly `metal`; Deck configurations continue to default to Vulkan.
 No microphone audio is uploaded. Optional OpenAI fallback interprets text only,
 using a literal key in the configured `.env` file and the existing availability check.
@@ -38,7 +38,9 @@ to 20 seconds and held in memory. First use may request macOS microphone access.
 After allowing access, hold the button again: granting permission never starts a
 recording automatically. Denied access reports an instruction to use macOS System
 Settings. Start by selecting an engine by name and verifying the displayed target,
-then try a bell command. These are live controls; speed increases require approval.
+then try a bell command. Voice controls, including speed increases, submit without
+a confirmation prompt. Identity, schema, configured speed limits and stale-input
+checks still apply.
 
 The launcher starts Python inside `PyCabVoice.app`, which declares a microphone
 purpose and app identity, while loading the selected virtual environment. Run the

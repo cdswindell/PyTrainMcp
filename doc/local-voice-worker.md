@@ -38,8 +38,17 @@ When voice is enabled, L4/R4 replace their volume bindings; the separate Steam
 Deck volume-key integration is independent of this feature. Recording is bounded
 to 20 seconds. Focus loss, target/pane changes, controller disconnect, Cancel,
 emergency halt and shutdown invalidate pending input. Manual controls remain
-outside the voice queue. Only speed increases/unknown positive changes require
-approval, using fresh backend speed previews and explicit on-screen buttons.
+outside the voice queue. Mac and Deck voice commands submit without confirmation
+prompts, including speed increases. Write authorization, target identity, schema,
+configured backend speed limits and stale-input checks still apply. The shared
+factory retains its default speed-approval policy for other consumers.
+
+Exact standalone phrases `halt`, `all stop`, `emergency`, `emergency shutdown`,
+and `Houston, we have a problem` use the local path to submit native global HALT.
+No engine selection, model request or confirmation is needed. Punctuation and case
+are ignored for these phrases. Negations, questions, subsets and compound requests
+do not authorize HALT. `stop all engines` retains its speed-zero broadcast;
+`shutdown all engines` retains its immediate shutdown broadcast.
 
 ## Roster vocabulary and cloud interpretation
 

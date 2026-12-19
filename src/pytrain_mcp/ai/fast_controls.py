@@ -8,10 +8,20 @@ from .fast_driving import driving_intent
 from .fast_plans import PreparedControls, plan_scope
 from .fast_sounds_lights import sound_lighting_intent
 from .models import AIError, CommandContext, ModelTurn, ToolCall
-from .tool_policy import BROADCAST_TOOLS
+from .tool_policy import BROADCAST_TOOLS, GLOBAL_TOOLS
 
 _MODIFIER = r"silently|without dialog(?:ue)?|without announcements|immediate(?:ly)?|delayed"
 _SPEED = r"[0-9]{1,3}|stop_hold|roll|slow|restricted|medium|limited|normal|highball"
+
+
+def halt_arguments(command):
+    """Only complete, explicit global HALT phrases authorize this operation."""
+    text = " ".join(command.casefold().strip().split()).rstrip(".!?")
+    text = re.sub(r"^please ", "", text)
+    text = re.sub(r",? please$", "", text)
+    if re.fullmatch(r"halt|all stop|emergency(?: shutdown)?|houston,? we have a problem", text):
+        return {}
+    return None
 
 
 def broadcast_shutdown_arguments(command):
@@ -99,6 +109,8 @@ def _single_control(command: str, context: CommandContext | None):
     text = " ".join(command.casefold().strip().split()).rstrip(".!?")
     text = re.sub(r"^please ", "", text)
     text = re.sub(r",? please$", "", text)
+    if (arguments := halt_arguments(command)) is not None:
+        return LocalControlSession("halt_layout", arguments, "Global HALT")
     if arguments := broadcast_shutdown_arguments(command):
         return LocalControlSession("shutdown_all_engines", arguments, "Shutdown all engines")
     if arguments := broadcast_stop_arguments(command):
@@ -197,8 +209,8 @@ def local_control(command: str, context: CommandContext | None):
         plan = _single_control(clause, virtual)
         if plan is None:
             return None
-        if plan.tool in BROADCAST_TOOLS and len(clauses) != 1:
-            return None  # Broadcast is a standalone request, never an inferred clause.
+        if plan.tool in GLOBAL_TOOLS and len(clauses) != 1:
+            return None  # Global controls must be standalone, never inferred clauses.
         scope = plan_scope(plan)
         plan.inherit = scope in ("engine", "train") and plan.resolution is None
         if previous_layout and plan.inherit:
@@ -330,6 +342,10 @@ class LocalControlSession:
             return ModelTurn(calls=(ToolCall("local-control", self.tool, json.dumps(self.args)),))
         if len(outputs) != 1 or outputs[0].output.get("status") not in ("submitted", "simulated"):
             raise AIError("The local control did not return a recognized receipt.")
+        if self.tool == "halt_layout":
+            if outputs[0].output["status"] == "simulated":
+                return ModelTurn("Global HALT simulated. No physical command was sent.")
+            return ModelTurn("Global HALT queued. Physical execution is not confirmed.")
         if self.tool in BROADCAST_TOOLS:
             operation = "Shutdown-all" if self.tool == "shutdown_all_engines" else "Stop-all"
             if outputs[0].output["status"] == "simulated":

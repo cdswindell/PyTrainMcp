@@ -555,8 +555,8 @@ aliases/defaults/ranges and native encodings without hardware commands.
 
 ## Reset, emergency, broadcasts, and existing consists
 
-The server now exposes 39 tools (15 read/query, 24 control). Catalog version 3
-retains 217 scalar command descriptors and adds seven semantic operation
+The server now exposes 40 tools (15 read/query, 25 control). Catalog version 3
+retains 217 scalar command descriptors and adds eight semantic operation
 descriptors, all available through `list_capabilities` and `describe_command`.
 
 | Tool/option | Behavior |
@@ -565,10 +565,18 @@ descriptors, all available through `list_capabilities` and `describe_command`.
 | `stop_engine(kind="zero")` | Existing default: immediate absolute speed zero via SET_SPEED_RPM |
 | `stop_engine(kind="native")` | Distinct Legacy STOP_IMMEDIATE opcode; TMCC native stop is a speed-zero alias |
 | `emergency_stop_engine` | PyCab-style Legacy context dialogue, immediate speed zero, same dialogue after 0.2 seconds; TMCC zero without Legacy dialogue |
+| `halt_layout` | Global native HALT, matching the PyCab controller; no engine selection required |
 | `stop_all_engines` | Explicit engine-address 99 raw speed-zero broadcasts, mixed Legacy/TMCC by default |
 | `shutdown_all_engines` | Explicit engine-address 99 shutdown, **immediate by default**; optional auto/delayed choices retain protocol validation |
 | `set_sound_sequence_control(enabled=...)` | Direct documented Legacy RailSounds Sequence Control On/Off; no held AUX1 or driving automation |
 | `trigger_refueling_sound` | Native Legacy REFUELLING sound on a known stopped target; no claim of fuel/coal refill |
+
+The exact standalone phrases `halt`, `all stop`, `emergency`, `emergency shutdown`,
+and `Houston, we have a problem` map to `halt_layout` through the local path,
+without model interpretation or a confirmation prompt under the normal policy.
+HALT preempts native ramps and pending requests before sending PyCab's canonical
+TMCC1 HALT. Write permission and host validity are still required. Negations,
+questions and compound requests do not authorize HALT.
 
 Broadcast tools bypass an engine-99 roster lookup, preempt known engine/train
 ramp owners and relevant pending requests through upstream APIs, and send no

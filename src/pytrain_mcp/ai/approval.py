@@ -45,13 +45,28 @@ class ControlApprovalPolicy:
     all writes. A required confirmation with no handler is denied.
     """
 
-    def __init__(self, *, confirm_all=False, preview_speed=None, request_approval=None):
+    def __init__(
+        self,
+        *,
+        confirm_all=False,
+        confirm_speed_increases=True,
+        preview_speed=None,
+        request_approval=None,
+    ):
+        self.confirm_speed_increases = confirm_speed_increases
         self.confirm_all = confirm_all
         self.preview_speed = preview_speed
         self.request_approval = request_approval
 
     async def __call__(self, invocation):
         proposed = deepcopy(invocation)
+        if (
+            not self.confirm_all
+            and not self.confirm_speed_increases
+            and proposed.read_only is False
+            and proposed.name in SPEED_TOOLS
+        ):
+            return True
         preview = None
         if (
             not self.confirm_all

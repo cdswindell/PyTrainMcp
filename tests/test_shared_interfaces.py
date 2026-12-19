@@ -3,7 +3,7 @@
 import asyncio
 import subprocess
 import sys
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from mcp import Client
@@ -159,3 +159,65 @@ def test_contract_import_does_not_load_gui_or_transport_sdks():
         "for n in sys.modules)"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+@pytest.mark.parametrize(
+    "write,current,expected", [(True, True, True), (False, True, False), (True, False, False)]
+)
+def test_voice_speed_policy_preserves_write_and_host_validity_gates(write, current, expected):
+    async def exercise():
+        backend = DemoBackend()
+        backend.execute = AsyncMock(wraps=backend.execute)
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            services = MCPServices(client)
+            services.preview_speed = AsyncMock(side_effect=AssertionError("No approval preview"))
+            approval = AsyncMock(side_effect=AssertionError("Voice must not ask"))
+            session = create_command_session(
+                services,
+                ScriptedProvider(),
+                write=write,
+                is_current=lambda: current,
+                request_approval=approval,
+                confirm_speed_increases=False,
+            )
+            await session.select(CommandContext("engine", 737))
+            result = (await session.submit("set speed to 10")).result
+            assert (result.status == "completed") is expected
+            assert backend.execute.await_count == int(expected)
+            approval.assert_not_called()
+            services.preview_speed.assert_not_called()
+            await session.close()
+
+    asyncio.run(exercise())
+
+
+def test_no_prompt_voice_speed_still_enforces_native_configured_limit(monkeypatch):
+    pytest.importorskip("pytrain")
+    from pytrain.protocol.command_req import CommandReq
+    from test_native import Runtime, State, make_backend
+
+    send = Mock(side_effect=AssertionError("Over-limit speed must never be sent"))
+    monkeypatch.setattr(CommandReq, "send", send)
+
+    async def exercise():
+        state = State("ENGINE", 737, raw={"control": "legacy", "speed": 0, "speed_limit": 10})
+        backend = make_backend(Runtime(states=[state]), discover=True, write=True)
+        await backend.start()
+        try:
+            async with Client(create_server(backend, write=True)) as client:
+                session = create_command_session(
+                    MCPServices(client),
+                    ScriptedProvider(),
+                    write=True,
+                    confirm_speed_increases=False,
+                    request_approval=AsyncMock(side_effect=AssertionError("No voice prompt")),
+                )
+                await session.select(CommandContext("engine", 737))
+                result = (await session.submit("set speed to 50")).result
+                assert result.status == "error"
+                send.assert_not_called()
+                await session.close()
+        finally:
+            await backend.aclose()
+
+    asyncio.run(exercise())

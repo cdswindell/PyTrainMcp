@@ -24,6 +24,14 @@ def _target(scope: str, address: int, snapshot: dict[str, Any]):
     return enum, CommandScope.TRAIN if scope == "train" else CommandScope.ENGINE
 
 
+def build_halt():
+    """Build the same global HALT request as the PyCab controller."""
+    from pytrain.protocol.command_req import CommandReq
+    from pytrain.protocol.tmcc1.tmcc1_constants import TMCC1HaltCommandEnum
+
+    return CommandReq.build(TMCC1HaltCommandEnum.HALT)
+
+
 def build_reset(scope: str, address: int, snapshot: dict[str, Any]):
     """Full RESET retains upstream impacts; it is not RESET_ONLY or factory reset."""
     from pytrain.protocol.command_req import CommandReq
@@ -88,6 +96,14 @@ def build_broadcast(operation: str, protocols: Sequence[str], sequence: str = "a
 
 SEMANTIC_OPERATIONS = [
     {
+        "command": "global_halt",
+        "tool": "halt_layout",
+        "scopes": ["layout"],
+        "coverage": "implemented",
+        "source": "TMCC1HaltCommandEnum.HALT (PyCab HALT)",
+        "note": "Global HALT; preempts ramps and pending requests without a roster target.",
+    },
+    {
         "command": "reset",
         "tool": "reset_engine",
         "protocols": ["legacy", "tmcc", "cab-1"],
@@ -145,7 +161,8 @@ SEMANTIC_OPERATIONS = [
 
 for _operation in SEMANTIC_OPERATIONS:
     _operation["read_only"] = False
-    _operation["scopes"] = (
-        ["engine"] if _operation["command"].startswith("broadcast_") else ["engine", "train"]
+    _operation.setdefault(
+        "scopes",
+        ["engine"] if _operation["command"].startswith("broadcast_") else ["engine", "train"],
     )
     _operation["timing"] = False

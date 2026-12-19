@@ -140,6 +140,11 @@ class DemoBackend:
             "timing": options,
         }
 
+    async def halt(self):
+        event = {"operation": "halt", "status": "simulated", "command": "HALT"}
+        self.events.append(event)
+        return dict(event)
+
     async def broadcast(self, operation, protocols, sequence=None):
         if sequence is None:
             sequence = "immediate" if operation == "shutdown" else "auto"

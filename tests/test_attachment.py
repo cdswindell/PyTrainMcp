@@ -183,7 +183,7 @@ def test_in_memory_mcp_uses_same_runtime(host, monkeypatch, write):
         server = create_attached_server(host.runtime, write=write)
         async with Client(server) as client:
             tools = {tool.name for tool in (await client.list_tools()).tools}
-            assert len(tools) == (40 if write else 16)
+            assert len(tools) == (41 if write else 16)
             assert ("emergency_stop_engine" in tools) == write
             assert ("stop_all_engines" in tools) == write
             state = await client.call_tool("get_engine_state", {"tmcc_id": 60})

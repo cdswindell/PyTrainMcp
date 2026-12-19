@@ -127,7 +127,7 @@ def test_target_change_during_inference_discards_transcript():
     assert not worker._thread.is_alive()
 
 
-def test_real_session_follows_named_target_and_preserves_speed_approval(monkeypatch):
+def test_real_session_follows_named_target_and_submits_speed_without_prompt(monkeypatch):
     from concurrent.futures import Future
 
     from pytrain_mcp import pycab_voice
@@ -155,6 +155,7 @@ def test_real_session_follows_named_target_and_preserves_speed_approval(monkeypa
             return future
 
     backend = DemoBackend()
+    backend.execute = AsyncMock(wraps=backend.execute)
     monkeypatch.setattr(
         pycab_voice,
         "create_attached_server",
@@ -184,14 +185,12 @@ def test_real_session_follows_named_target_and_preserves_speed_approval(monkeypa
         assert backend.events[-1]["tmcc_id"] == 737
         assert worker.monitor.current.tmcc_id == 737
         assert not any(e["kind"] == "approval" for e in observed)
-        before = len(backend.events)
         worker.submit(worker.begin(), b"increase")
-        approval = next_event(events, "approval")
-        assert len(backend.events) == before
-        worker.approve(approval["request_id"], False)
         next_event(events, "message")
         next_event(events, "state", lambda e: e.get("ready"))
-        assert len(backend.events) == before
+        assert backend.execute.call_args.args == ("engine", 737, "speed", 50)
+        assert backend.execute.call_args.kwargs == {"mode": "ramped"}
+        assert not any(e["kind"] == "approval" for e in observed)
     finally:
         worker.close()
         worker._thread.join(timeout=4)

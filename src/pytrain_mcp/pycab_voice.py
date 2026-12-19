@@ -193,6 +193,7 @@ class LocalVoiceWorker:
                         request_approval=self._ask_approval,
                         is_current=self._valid,
                         follow_control_target=True,
+                        confirm_speed_increases=False,
                     )
                     await bridge.attach(self._session)
                     try:

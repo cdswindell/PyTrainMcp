@@ -709,6 +709,16 @@ def create_server(
             """
             return await submit(scope, tmcc_id, "emergency_stop")
 
+        @control
+        async def halt_layout() -> dict[str, Any]:
+            """Send global native HALT, without selecting an engine or shutting it down."""
+            try:
+                return await backend.halt()
+            except BackendError:
+                raise ToolError(
+                    "HALT delivery may be uncertain. Check the layout before retrying."
+                ) from None
+
         async def submit_broadcast(operation, protocols, sequence):
             try:
                 return await backend.broadcast(operation, protocols, sequence)

@@ -10,13 +10,19 @@ import time
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from typing import Any
 
 from jsonschema import Draft202012Validator
 
 from ..identity import normalize_bt_id, resolve_identity
 from ..interfaces import CommandServices
-from .fast_controls import broadcast_shutdown_arguments, broadcast_stop_arguments, local_control
+from .fast_controls import (
+    broadcast_shutdown_arguments,
+    broadcast_stop_arguments,
+    halt_arguments,
+    local_control,
+)
 from .fast_plans import layout_identity
 from .models import (
     AIError,
@@ -29,7 +35,7 @@ from .models import (
     ToolOutput,
     ToolSpec,
 )
-from .tool_policy import BROADCAST_TOOLS
+from .tool_policy import BROADCAST_TOOLS, GLOBAL_TOOLS
 from .tool_policy import WRITE_TOOLS as _WRITE_TOOLS
 
 # Deliberately allow only the current layout tools. Future administrative or
@@ -71,6 +77,10 @@ to act. For an explicit direction request use set_engine_direction; the native
 command handles stopping. Do not require reported speed zero or insert a separate
 stop or speed command unless explicitly requested. Never infer an unrequested
 reversal. Numeric speed is in speed steps, not mph; use named speeds as named.
+Use halt_layout only for an exact standalone global emergency request: "halt",
+"all stop", "emergency", "emergency shutdown", or "Houston, we have a problem".
+HALT is distinct from engine shutdown and stop-all speed zero; never infer it from
+questions, subsets, negations or compound requests.
 Use stop_all_engines only for an explicit standalone layout-wide stop request,
 such as "stop all engines". It broadcasts speed zero and preempts ramps; it is
 not shutdown, HALT, layout power or a request to change RPM. Never infer a global
@@ -206,6 +216,22 @@ def _json_object(raw: str) -> dict[str, Any]:
     # json.loads also accepts exponents that overflow to infinity.
     json.dumps(result, allow_nan=False)
     return result
+
+
+@lru_cache(maxsize=256)
+def _check_schema_json(serialized: str) -> None:
+    # Cache only successful checks. Decode into private storage so a caller's
+    # mutable dictionary can never change an already-validated cache entry.
+    Draft202012Validator.check_schema(json.loads(serialized))
+
+
+def _check_tool_schema(schema: dict[str, Any]) -> None:
+    serialized = json.dumps(schema, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    if len(serialized) <= 65536:
+        _check_schema_json(serialized)
+    else:
+        # Large untrusted schemas are still validated, but not retained.
+        Draft202012Validator.check_schema(schema)
 
 
 class CommandInterpreter:
@@ -455,7 +481,7 @@ class CommandInterpreter:
                 if schema.get("type") != "object":
                     raise AIError("MCP returned an unsupported tool schema.")
                 schema["additionalProperties"] = False
-                Draft202012Validator.check_schema(schema)
+                _check_tool_schema(schema)
                 specs[tool.name] = ToolSpec(
                     tool.name, tool.description or tool.name, schema, read_only
                 )
@@ -647,6 +673,8 @@ class CommandInterpreter:
             broadcast_request = broadcast_stop_arguments(command)
             if broadcast_request is not None:
                 broadcast_tool = "stop_all_engines"
+        if (halt_request := halt_arguments(command)) is not None:
+            broadcast_request, broadcast_tool = halt_request, "halt_layout"
         initialization_stage = "discover MCP tools"
         try:
             tools = await measured("MCP discovery/state/control", self._discover())
@@ -770,6 +798,8 @@ class CommandInterpreter:
                         raise ValueError(
                             "This global request authorizes only its matching broadcast."
                         )
+                    if invocation.name == "halt_layout" and broadcast_tool != "halt_layout":
+                        raise ValueError("An explicit standalone global HALT request is required.")
                     if invocation.name in BROADCAST_TOOLS:
                         selected_protocols = {
                             "tmcc" if protocol == "cab-1" else protocol
@@ -794,7 +824,7 @@ class CommandInterpreter:
                     if not invocation.read_only:
                         key = (
                             invocation.name
-                            if invocation.name in BROADCAST_TOOLS
+                            if invocation.name in GLOBAL_TOOLS
                             else invocation.name + json.dumps(invocation.arguments, sort_keys=True)
                         )
                         if key in writes:
@@ -929,7 +959,7 @@ class CommandInterpreter:
                             await verify_layout(invocation)
                         except AIError as exc:
                             return finish("blocked", str(exc))
-                if invocation.name in BROADCAST_TOOLS:
+                if invocation.name in GLOBAL_TOOLS:
                     self._last_control_target = None
                     if invocation.name == "shutdown_all_engines":
                         # Stop does not mean shutdown: retain startup submissions

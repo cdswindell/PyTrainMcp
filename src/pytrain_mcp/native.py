@@ -653,6 +653,32 @@ class NativeBackend:
                 "resolved" if identity.get("is_known") is True else "unknown_state"
             )
 
+    async def halt(self) -> dict[str, Any]:
+        if not self._write_enabled:
+            raise BackendError("Layout control is disabled.")
+
+        def submit(runtime):
+            from pytrain.comm.comm_buffer import CommBuffer
+            from pytrain.protocol.sequence.speed_ramp import RampRegistry
+
+            from .safety_commands import build_halt
+
+            request = build_halt()
+            self._guard(runtime)
+            RampRegistry.build().abort_all(reason="MCP HALT", target_speed=0, hard_stop=True)
+            self._guard(runtime)
+            CommBuffer.cancel_delayed_requests(99)
+            self._guard(runtime)
+            request.send()
+            return {
+                "operation": "halt",
+                "command": "HALT",
+                "status": "submitted",
+                "note": "Global HALT queued through PyTrain; physical execution is unconfirmed.",
+            }
+
+        return await self._read(submit)
+
     async def broadcast(
         self, operation: str, protocols: list[str], sequence: str | None = None
     ) -> dict[str, Any]:

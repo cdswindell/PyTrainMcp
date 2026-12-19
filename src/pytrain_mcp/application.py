@@ -21,16 +21,21 @@ def create_command_session(
     is_current: Callable[[], bool] | None = None,
     on_event: Callable[[SessionEvent], None] | None = None,
     follow_control_target: bool = False,
+    confirm_speed_increases: bool = True,
     history_turns: int = 6,
 ) -> SessionController:
-    """Keep identity, schema, speed-preview and approval checks on every command path.
+    """Keep identity, schema and host validity checks on every command path.
 
     This factory opens no connection and owns neither services nor provider.
-    A missing approval callback blocks increases; explicit write permission is
-    still required for any control. Host validity is checked around awaited policy.
+    By default a missing approval callback blocks increases; explicit write permission is
+    still required for any control. Voice hosts may explicitly disable speed prompts
+    with confirm_speed_increases=False. Backend speed limits remain enforced.
+    Host validity is checked around awaited policy.
     """
     policy = ControlApprovalPolicy(
-        preview_speed=services.preview_speed, request_approval=request_approval
+        preview_speed=services.preview_speed,
+        request_approval=request_approval,
+        confirm_speed_increases=confirm_speed_increases,
     )
 
     async def approve(invocation):

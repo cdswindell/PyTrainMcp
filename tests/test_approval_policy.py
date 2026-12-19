@@ -292,3 +292,19 @@ def test_console_wires_default_and_confirm_all_policy(monkeypatch, name, args, c
         reader.assert_awaited_once()
     else:
         reader.assert_not_called()
+
+
+@pytest.mark.parametrize("confirm_all", [False, True])
+def test_voice_speed_policy_keeps_strict_override(confirm_all):
+    from pytrain_mcp.ai.approval import ControlApprovalPolicy
+
+    preview, approval = AsyncMock(), AsyncMock(return_value=False)
+    policy = ControlApprovalPolicy(
+        confirm_speed_increases=False,
+        confirm_all=confirm_all,
+        preview_speed=preview,
+        request_approval=approval,
+    )
+    assert asyncio.run(policy(invocation("set_engine_speed", speed=50))) is (not confirm_all)
+    preview.assert_not_called()
+    assert approval.await_count == int(confirm_all)

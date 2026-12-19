@@ -55,6 +55,10 @@ Every services implementation must preserve the backend's command validation and
 never automatically retry a possibly submitted write. The interface is not a
 second authorization path. The interpreter still applies its tool allowlist,
 read/write annotations, strict schemas, target identity checks and command limits.
+Successful tool-schema checks are reused in a bounded cache keyed by the complete
+schema contents. Discovery still reads current metadata each command; changed
+schemas are checked anew, and every invocation validates its own arguments.
+Invalid schemas and oversized schema entries are never retained in the cache.
 
 ## Session composition
 
@@ -73,8 +77,12 @@ For live sessions, explicitly pass `write=True`, a `request_approval` callback,
 and the host's selection/validity callbacks. `follow_control_target=True` requires
 `request_selection`, as before. The factory composes the existing interpreter,
 SessionController and ControlApprovalPolicy. Speed increases and unknown positive
-changes require approval; a missing approval handler denies them. Reductions,
-stop, reset, startup and other permitted commands retain their existing policy.
+changes require approval by default; a missing approval handler denies them.
+The Mac/Deck `LocalVoiceWorker` explicitly sets `confirm_speed_increases=False`
+to submit voice speed changes without prompts. Other consumers retain the default.
+This option does not bypass write authorization, schema, identity or backend
+speed-limit checks. Reductions, stop, reset, startup and other permitted commands
+retain their existing policy.
 Host validity is checked around awaited preview/approval work. Session generation
 and voice ticket checks continue to reject stale submissions.
 
