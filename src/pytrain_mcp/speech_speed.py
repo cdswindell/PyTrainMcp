@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 from . import speech_benchmark as bench
 from .speech_models import SMALL_EN, ModelCacheError, ensure_model, invalid_files
+from .version import add_version_argument
 
 
 class ProfiledTranscriber(bench.LocalTranscriber):
@@ -208,6 +209,7 @@ def compare_profiles(paths):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    add_version_argument(parser)
     commands = parser.add_subparsers(dest="mode", required=True)
     prepare = commands.add_parser("prepare", help="Verify cache; fetch only missing/changed files")
     prepare.add_argument("-model-dir", "--model-dir", type=Path, default=Path("models/small.en"))

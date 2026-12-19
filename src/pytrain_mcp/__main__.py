@@ -6,7 +6,6 @@ import math
 import os
 import sys
 from contextlib import asynccontextmanager
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 import anyio
@@ -15,6 +14,7 @@ from .backend import BackendError
 from .demo import DemoBackend
 from .server import create_server
 from .startup import add_connection_options, finalize_connection_options
+from .version import add_version_argument
 
 
 def _timeout(value: str) -> float:
@@ -48,13 +48,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "-write", "--write", action="store_true", help="Enable layout control tools."
     )
-    try:
-        installed_version = version("pytrain-mcp")
-    except PackageNotFoundError:
-        installed_version = "development"
-    parser.add_argument(
-        "-version", "--version", action="version", version=f"%(prog)s {installed_version}"
-    )
+    add_version_argument(parser)
     return finalize_connection_options(parser, parser.parse_args(argv), default_client=False)
 
 

@@ -36,7 +36,7 @@ contracts enabled on Python 3.11–3.14 using `pytrain-ogr-nogpio==2.20.1`, runs
 builds a source archive and a wheel,
 checks them with Twine and the artifact verifier, installs the wheel into a fresh
 virtual environment, and smoke-tests the public API and all three terminal entry
-points outside the checkout. The `python-distributions` artifact is retained for
+points outside the checkout, including their MCP/PyTrain version flags. The `python-distributions` artifact is retained for
 review. Every test/build job checks out the immutable event commit. The no-GPIO
 variant supplies the same PyTrain module used by the Mac/Deck clients without
 requiring Raspberry Pi GPIO libraries on GitHub's desktop runners. Native contract

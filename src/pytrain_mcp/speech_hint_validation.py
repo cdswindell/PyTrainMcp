@@ -6,6 +6,7 @@ from pathlib import Path
 
 from . import speech_benchmark as bench
 from .benchmark_recording import select_recorder
+from .version import add_version_argument
 
 FRESH_PHRASES = bench.VALIDATION_PHRASES[:12] + (
     "Please ring the bell twice.",
@@ -21,6 +22,7 @@ FRESH_PHRASES = bench.VALIDATION_PHRASES[:12] + (
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    add_version_argument(parser)
     parser.add_argument("-corpus", "--corpus", type=Path, required=True)
     parser.add_argument(
         "-condition", "--condition", choices=("quiet", "layout-noise"), default="layout-noise"

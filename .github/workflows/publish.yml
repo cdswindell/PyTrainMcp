@@ -67,6 +67,9 @@ jobs:
           "$RUNNER_TEMP/package-smoke/bin/pytrain-chat" --help
           "$RUNNER_TEMP/package-smoke/bin/pytrain-voice" --help
           "$RUNNER_TEMP/package-smoke/bin/pytrain-mcp" --help
+          "$RUNNER_TEMP/package-smoke/bin/pytrain-chat" -version
+          "$RUNNER_TEMP/package-smoke/bin/pytrain-voice" --version
+          "$RUNNER_TEMP/package-smoke/bin/pytrain-mcp" -v
       - uses: actions/upload-artifact@v4
         with:
           name: python-distributions

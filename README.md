@@ -57,6 +57,22 @@ accept a single dash (`-write`, `-demo`, `-trace`, `-model`, `-help`, etc.);
 existing double-dash forms also work. For example, use
 `cli/pytrain-chat.py -write -engine 37 -trace`.
 
+All standalone console commands support `-v`, `-version`, and `--version`:
+
+```bash
+pytrain-mcp -v
+pytrain-chat -version
+pytrain-voice --version
+```
+
+For example, a tagged installation reports
+`pytrain-chat 0.9.0 (PyTrain v2.20.1)`. MCP uses the version of its imported build
+(or live Git checkout); PyTrain reports the version of the module actually loaded
+at runtime. A `+` marks a local/development build. If the optional PyTrain module
+is absent, the output says `PyTrain not installed`. Version requests exit before
+loading `.env`, checking API access, opening a microphone or connecting to a layout.
+The source launchers and speech benchmark/preparation utilities share these flags.
+
 A demo server can be launched by an MCP host using:
 
 ```bash

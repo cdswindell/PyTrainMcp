@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .local_voice import WHISPER_REVISION, LocalVoiceConfig
 from .speech_models import GGML_SMALL_EN, ensure_model
+from .version import add_version_argument
 from .whisper_local import check_binary, read_prompt
 
 
@@ -72,6 +73,7 @@ def prepare(root, cache, env_file=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    add_version_argument(parser)
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/pytrain-voice")
     parser.add_argument("--env-file", type=Path)

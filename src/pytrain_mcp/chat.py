@@ -22,6 +22,7 @@ from .services import MCPServices
 from .session import SESSION_HELP as _HELP
 from .session import SessionController, echo_request, parse_selection, selection_request
 from .startup import add_connection_options, finalize_connection_options
+from .version import add_version_argument
 
 # Compatibility aliases; parsing is owned by the shared session module.
 _echo_request = echo_request
@@ -50,6 +51,7 @@ def _parse_args(
     parser.add_argument(
         "-h", "-help", "--help", action="help", help="Show this help message and exit."
     )
+    add_version_argument(parser)
     add_connection_options(parser, require_mode=False)
     parser.epilog = "With no connection options, discover an existing PyTrain server (client mode)."
     parser.add_argument(

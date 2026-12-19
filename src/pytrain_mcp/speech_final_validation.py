@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import speech_benchmark as bench
 from .benchmark_recording import select_recorder
+from .version import add_version_argument
 
 SPEECH = (
     "Sound the horn.",
@@ -110,6 +111,7 @@ async def record(
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    add_version_argument(parser)
     parser.add_argument("--corpus", type=Path, required=True)
     parser.add_argument("--condition", choices=("quiet", "layout-noise"), required=True)
     parser.add_argument("--resume", action="store_true")

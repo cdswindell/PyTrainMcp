@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from .version import add_version_argument
 from .voice import (
     DEFAULT_TRANSCRIPTION_MODEL,
     MAX_AUDIO_BYTES,
@@ -375,6 +376,7 @@ def _positive(value):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    add_version_argument(parser)
     commands = parser.add_subparsers(dest="mode", required=True)
     record = commands.add_parser("record", help="Save explicit microphone recordings locally")
     record.add_argument("-corpus", "--corpus", type=Path, required=True)

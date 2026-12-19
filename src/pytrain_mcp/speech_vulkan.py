@@ -11,6 +11,7 @@ from pathlib import Path
 from . import speech_benchmark as bench
 from .speech_models import GGML_SMALL_EN, ModelCacheError, ensure_model, invalid_files
 from .speech_speed import capture_metadata
+from .version import add_version_argument
 from .whisper_local import Server as Server
 from .whisper_local import check_binary as check_binary
 from .whisper_local import multipart as multipart
@@ -86,6 +87,7 @@ async def run(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    add_version_argument(parser)
     commands = parser.add_subparsers(dest="mode", required=True)
     check = commands.add_parser("check")
     check.add_argument("--native", type=Path, default=Path("whisper-vulkan"))
