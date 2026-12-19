@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
 import tarfile
 import tomllib
 import zipfile
@@ -13,22 +14,43 @@ from packaging.utils import canonicalize_name, parse_wheel_filename
 from packaging.version import Version
 
 
-def project_version(root: Path) -> Version:
-    project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+def project_version(root: Path, *, public: bool = True) -> Version:
+    config = tomllib.loads((root / "pyproject.toml").read_text())
+    project = config["project"]
     if canonicalize_name(project["name"]) != "pytrain-mcp":
         raise ValueError("Unexpected distribution name.")
-    version = Version(project["version"])
-    if version.local is not None or version.is_devrelease:
+    if "version" in project.get("dynamic", []):
+        from setuptools_scm import get_version
+
+        scm = config["tool"]["setuptools_scm"]
+        version = Version(
+            get_version(
+                root=str(root),
+                version_scheme=scm["version_scheme"],
+                fallback_version=scm["fallback_version"],
+            )
+        )
+    else:
+        version = Version(project["version"])
+    if public and (version.local is not None or version.is_devrelease):
         raise ValueError("Public releases must not use local or development versions.")
     return version
 
 
 def validate_tag(root: Path, tag: str, prerelease: bool | None = None) -> None:
     version = project_version(root)
-    if tag != f"v{version}":
-        raise ValueError("Release tag must exactly match v plus the project version.")
+    if tag != str(version):
+        raise ValueError("Release tag must exactly match the package version without a prefix.")
     if prerelease is not None and prerelease is not version.is_prerelease:
-        raise ValueError("GitHub prerelease status must match the package version.")
+        raise ValueError("Prerelease status must match the package version.")
+    config = tomllib.loads((root / "pyproject.toml").read_text())
+    if "version" in config["project"].get("dynamic", []):
+        head = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"])
+        tagged = subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"]
+        )
+        if head != tagged:
+            raise ValueError("The version tag must point to the checked-out commit.")
 
 
 def _check_paths(names):
@@ -59,7 +81,7 @@ def _check_metadata(raw, version):
 
 
 def validate_artifacts(root: Path, dist: Path) -> None:
-    version = project_version(root)
+    version = project_version(root, public=False)
     wheels, sources = list(dist.glob("*.whl")), list(dist.glob("*.tar.gz"))
     if len(wheels) != 1 or len(sources) != 1 or len(list(dist.iterdir())) != 2:
         raise ValueError("Expected exactly one wheel and one source distribution.")
@@ -117,7 +139,7 @@ def main(argv=None):
     parser.add_argument("--prerelease", choices=("true", "false"))
     parser.add_argument("--dist", type=Path)
     args = parser.parse_args(argv)
-    project_version(args.root)
+    project_version(args.root, public=args.tag is not None)
     if args.tag is not None:
         validate_tag(
             args.root,

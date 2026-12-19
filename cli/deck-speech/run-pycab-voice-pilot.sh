@@ -50,13 +50,20 @@ if [[ ! -x .venv/bin/python ]]; then
     "$benchmark_dir/.venv/bin/python" -m venv .venv
 fi
 cab_wheel="$("$benchmark_dir/.venv/bin/python" -c 'import json; print(json.load(open("pilot-build.json"))["pycab_wheel"])')"
+# Accept the supplied package version, including older private pilot bundles.
+mcp_wheels=(wheels/pytrain_mcp-*-py3-none-any.whl)
+if [[ "${#mcp_wheels[@]}" -ne 1 || ! -f "${mcp_wheels[0]}" ]]; then
+    echo "Expected exactly one bundled pytrain-mcp wheel." >&2
+    exit 2
+fi
+mcp_wheel="${mcp_wheels[0]}"
 # Resolve runtime dependencies once, using only the no-GPIO PyTrain distribution.
 .venv/bin/python -m pip install --disable-pip-version-check -c pilot-constraints.txt \
-    "wheels/pytrain_mcp-0.1.0-py3-none-any.whl[openai]" \
+    "${mcp_wheel}[openai]" \
     "$cab_wheel" wheels/pytrain_ogr_nogpio-2.20.1-*.whl
-# Local MCP development builds share version 0.1.0; install the supplied code even on a rerun.
+# Refresh the supplied code even when a private build reuses a version.
 .venv/bin/python -m pip install --disable-pip-version-check --force-reinstall --no-deps \
-    wheels/pytrain_mcp-0.1.0-py3-none-any.whl "$cab_wheel"
+    "$mcp_wheel" "$cab_wheel"
 .venv/bin/python -m pip check
 echo "Starting the source pilot. The installed Flatpak has not been changed."
 echo "L4/R4: hold to record, release to send. L5/R5 retain chatter."

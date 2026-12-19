@@ -2,7 +2,7 @@ name: Python package release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["[0-9]*"]
   workflow_dispatch:
 
 permissions:
@@ -50,10 +50,11 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: python -m pip install build twine packaging
+      - run: python -m pip install build twine packaging "setuptools-scm>=8,<11"
       - run: python -m build
       - run: python -m twine check --strict dist/*
       - run: python tools/check_release.py --dist dist
@@ -74,7 +75,7 @@ jobs:
 
   publish:
     needs: build
-    if: github.event_name == 'push' && github.event.created == true && github.event.deleted == false && startsWith(github.ref, 'refs/tags/v') && github.repository == 'cdswindell/PyTrainMcp'
+    if: github.event_name == 'push' && github.event.created == true && github.event.deleted == false && startsWith(github.ref, 'refs/tags/') && github.repository == 'cdswindell/PyTrainMcp'
     runs-on: ubuntu-latest
     environment:
       name: pypi

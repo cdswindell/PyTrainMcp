@@ -12,7 +12,7 @@ separate native backend, intended to be reusable by future applications.
 
 ## Status: queries with opt-in layout controls
 
-Version 0.1.0 provides roster/state queries by default. Start with `--write`
+PyTrainMcp provides roster/state queries by default. Start with `--write`
 to expose engine/train speed, named railroad speed, stop, direction, bell and
 horn/whistle commands, switch positioning, route activation, and accessory AUX
 commands. Roster editing and server administration are not exposed.

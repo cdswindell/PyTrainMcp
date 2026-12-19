@@ -61,13 +61,13 @@ def distributions(root, extra=None, omit=None):
 
 def test_release_prerelease_identity_and_portable_artifacts(project):
     # Tag pushes derive prerelease status directly from the package version.
-    validate_tag(project, "v0.2.0a1")
-    validate_tag(project, "v0.2.0a1", True)
+    validate_tag(project, "0.2.0a1")
+    validate_tag(project, "0.2.0a1", True)
     validate_artifacts(project, distributions(project))
     with pytest.raises(ValueError, match="status"):
-        validate_tag(project, "v0.2.0a1", False)
+        validate_tag(project, "0.2.0a1", False)
     with pytest.raises(ValueError, match="exactly match"):
-        validate_tag(project, "v0.2.0", True)
+        validate_tag(project, "0.2.0", True)
 
 
 @pytest.mark.parametrize("version", ["0.2.0+private", "0.2.0.dev1"])
@@ -99,7 +99,7 @@ def test_publish_requires_a_new_version_tag_and_uses_only_verified_artifacts():
     workflow = yaml.load(
         (root / ".github/workflows/publish.yml").read_text(), Loader=yaml.BaseLoader
     )
-    assert workflow["on"]["push"] == {"tags": ["v*"]}
+    assert workflow["on"]["push"] == {"tags": ["[0-9]*"]}
     assert "release" not in workflow["on"]
     assert "workflow_dispatch" in workflow["on"]
     assert workflow["permissions"] == {"contents": "read"}
@@ -129,9 +129,10 @@ def test_publish_requires_a_new_version_tag_and_uses_only_verified_artifacts():
     # Every validation/build job uses the immutable event commit, not a movable tag.
     assert verify["steps"][0]["with"]["ref"] == "${{ github.sha }}"
     assert build["steps"][0]["with"]["ref"] == "${{ github.sha }}"
+    assert build["steps"][0]["with"]["fetch-depth"] == "0"
     assert publish["if"] == (
         "github.event_name == 'push' && github.event.created == true "
-        "&& github.event.deleted == false && startsWith(github.ref, 'refs/tags/v') "
+        "&& github.event.deleted == false && startsWith(github.ref, 'refs/tags/') "
         "&& github.repository == 'cdswindell/PyTrainMcp'"
     )
     assert publish["environment"]["name"] == "pypi"
@@ -147,6 +148,35 @@ def test_publish_requires_a_new_version_tag_and_uses_only_verified_artifacts():
 def test_final_version_tag_does_not_require_a_github_release(project):
     path = project / "pyproject.toml"
     path.write_text(path.read_text().replace("0.2.0a1", "0.2.0"))
-    validate_tag(project, "v0.2.0")
+    validate_tag(project, "0.2.0")
     with pytest.raises(ValueError, match="exactly match"):
         validate_tag(project, "v0.2.1")
+
+
+def test_git_tag_defines_package_version_without_manual_metadata(tmp_path):
+    import subprocess
+
+    config = tmp_path / "pyproject.toml"
+    config.write_text(
+        '[project]\nname = "pytrain-mcp"\ndynamic = ["version"]\n'
+        '[tool.setuptools_scm]\nversion_scheme = "only-version"\nfallback_version = "0.0.0"\n'
+    )
+
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(tmp_path), *args], stderr=subprocess.PIPE)
+
+    git("init")
+    git("config", "user.name", "Release test")
+    git("config", "user.email", "release-test@example.invalid")
+    git("config", "commit.gpgsign", "false")
+    git("add", "pyproject.toml")
+    git("commit", "-m", "Prepare tag-based release")
+    git("tag", "0.9.0")
+    assert str(project_version(tmp_path)) == "0.9.0"
+    validate_tag(tmp_path, "0.9.0")
+    with pytest.raises(ValueError, match="without a prefix"):
+        validate_tag(tmp_path, "v0.9.0")
+    config.write_text(config.read_text() + "\n# Development change\n")
+    with pytest.raises(ValueError, match="local or development"):
+        validate_tag(tmp_path, "0.9.0")
+    assert project_version(tmp_path, public=False).local is not None

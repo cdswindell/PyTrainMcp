@@ -7,8 +7,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 
-def test_launcher_keeps_install_local_and_passes_explicit_env_file(tmp_path):
+
+@pytest.mark.parametrize("version", ["0.1.0", "0.9.0"])
+def test_launcher_keeps_install_local_and_passes_explicit_env_file(tmp_path, version):
     pilot = tmp_path / "pilot"
     kit = tmp_path / "kit"
     for folder in [pilot / "wheels", pilot / ".venv/bin", kit / ".venv/bin"]:
@@ -19,7 +22,7 @@ def test_launcher_keeps_install_local_and_passes_explicit_env_file(tmp_path):
     launcher.write_bytes(script.read_bytes())
     (pilot / "pilot-constraints.txt").write_text("# Test constraints\n")
     names = [
-        "pytrain_mcp-0.1.0-py3-none-any.whl",
+        f"pytrain_mcp-{version}-py3-none-any.whl",
         "pycab_qt_nogpio-test.whl",
         "pytrain_ogr_nogpio-2.20.1-py3-none-any.whl",
     ]
@@ -57,6 +60,7 @@ with open({str(log)!r}, "a") as stream:
     assert config["native_dir"] == str(kit / "whisper-vulkan")
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     assert "pip" in calls[0] and "install" in calls[0]
+    assert f"wheels/pytrain_mcp-{version}-py3-none-any.whl[openai]" in calls[0]
     assert "--no-deps" in calls[1] and "--force-reinstall" in calls[1]
     assert calls[-1][1:] == [
         "-deck",

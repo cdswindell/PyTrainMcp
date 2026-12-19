@@ -6,3 +6,4 @@ pytest>=8,<10
 ruff>=0.11,<1
 tox>=4,<5
 pyyaml>=6,<7
+setuptools-scm>=8,<11

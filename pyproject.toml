@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=77", "wheel"]
+requires = ["setuptools>=77", "wheel", "setuptools-scm>=8,<11"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "pytrain-mcp"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Model Context Protocol server for the PyTrain model railroad control system"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -39,6 +39,7 @@ dev = [
     "ruff>=0.11,<1",
     "tox>=4,<5",
     "pyyaml>=6,<7",
+    "setuptools-scm>=8,<11",
 ]
 
 [project.scripts]
@@ -53,6 +54,11 @@ PyTrain = "https://github.com/cdswindell/PyLegacy"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools_scm]
+version_file = "src/pytrain_mcp/_version.py"
+version_scheme = "only-version"
+fallback_version = "0.0.0"
 
 [tool.setuptools.package-data]
 pytrain_mcp = ["py.typed"]

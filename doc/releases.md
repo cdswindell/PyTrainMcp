@@ -61,35 +61,40 @@ build scripts, example configuration, vocabulary and deployment documentation.
 
 ## Publish a release
 
-1. Select a version, update `[project].version` in `pyproject.toml`, run validation,
-   and commit/push it to `master`. Keep application dependency pins and any private
-   bundle manifests/launcher wheel references consistent when preparing a version
-   change. This implementation does not change the current version or publish it.
-2. Create and push a new tag `vVERSION`. The tag must exactly match the canonical
-   package version. For example, `0.2.0a1` requires `v0.2.0a1`; PyPI recognizes
-   its prerelease status from the version itself. Local versions and `.dev`
-   versions are rejected by this public release workflow.
+1. Commit and push the tested source to `master`. Package version metadata is
+   dynamic: `setuptools-scm` derives it from Git, matching the other PyTrain
+   projects. There is no `[project].version` field to edit before each release.
+2. Create and push a new numeric version tag, **without a `v` prefix**. For
+   example, tag `0.9.0` builds package version `0.9.0`; tag `0.9.1a1` builds a
+   prerelease recognized by PyPI. Local versions and `.dev` versions are rejected
+   for publication. Both verification and build fetch full Git history and tags.
 3. **Pushing that new tag automatically triggers validation and publication.**
-   The tagged commit must belong to `master` history, and its version must match
-   the tag. Ordinary branch pushes, tag deletions/updates and manual workflow runs
-   do not publish. A GitHub release is optional and does not trigger this workflow.
+   The tag must point at the checked-out commit in `master` history, and the
+   Git-derived version must exactly match its canonical tag. Ordinary branch
+   pushes, tag deletions/updates and manual workflow runs do not publish. A GitHub
+   release is optional and does not trigger this workflow.
 4. The workflow reruns validation, builds and checks the distributions, then passes
    those exact artifacts to the isolated publish job. That job downloads artifacts
    without checking out or executing repository code, and uses PyPA's publish
    action with attestations enabled. It does not rebuild or silently skip existing
    versions. Follow the workflow result and verify the resulting PyPI release.
 
-For the current package version `0.1.0`, after this workflow change is on `master`:
+For the first planned release, after this workflow change is on `master`:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag 0.9.0
+git push origin 0.9.0
 ```
 
-Those commands initiate PyPI publication. No separate Publish release button is
-required. Tag the tested commit containing the updated workflow. The workflow
-file and `pypi` environment names are unchanged, so the existing Trusted Publisher
-registration remains applicable.
+Those commands initiate PyPI publication. No separate Publish release button or
+manual version bump is required. The workflow file and `pypi` environment names
+are unchanged, so the existing Trusted Publisher registration remains applicable.
+
+Untagged checkouts may build versions with a Git/local suffix for private validation.
+Manual workflow runs allow those development artifacts but cannot publish them.
+Source archives retain version metadata so building their wheels does not require
+Git. Private Mac/Deck launchers accept the supplied MCP wheel version, including
+older private bundles, rather than hard-coding one release filename.
 
 Use prereleases while Mac and Deck hardware validation is underway. PyCab should
 pin a specific tested version, including its prerelease suffix, in each application
