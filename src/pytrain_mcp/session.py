@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .ai import AIError, CommandContext, CommandInterpreter, InterpretationResult
+from .ai.tool_policy import GLOBAL_TOOLS
 
 log = logging.getLogger(__name__)
 
@@ -66,7 +67,10 @@ def echo_request(text: str) -> bool | None:
 
 def selection_request(command):
     match = re.fullmatch(
-        r"\s*(?:please\s+)?(?:select|choose|focus on)\s+(.+?)[.!?]*\s*", command, re.IGNORECASE
+        r"\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
+        r"(?:select|choose|focus on)\s+(.+?)[.!?]*\s*",
+        command,
+        re.IGNORECASE,
     )
     if not match:
         return None
@@ -144,15 +148,17 @@ class SessionController:
             raise ValueError("Selection must be an engine/train CommandContext.")
         self.interpreter = interpreter
         self._selection = selection
+        self._selection_failed = False
         self.demo, self._echo = demo, echo
         self._set_echo = set_echo
         self._request_selection = request_selection
         self._on_event = on_event
+        self._follow_control_target = follow_control_target
         self._original_approve = None
         self._approval_wrapper = None
-        if follow_control_target:
-            if request_selection is None:
-                raise ValueError("Following control targets requires a display-selection handler.")
+        if follow_control_target and request_selection is None:
+            raise ValueError("Following control targets requires a display-selection handler.")
+        if request_selection is not None:
             self._original_approve = interpreter.approve
             self._approval_wrapper = self._approve_focused_target
             interpreter.approve = self._approval_wrapper
@@ -185,6 +191,8 @@ class SessionController:
     def _commit_selection(self, context, *, clear_all=False, origin="application"):
         self._generation += 1
         self._selection = context
+        if context is not None:
+            self._selection_failed = False
         if clear_all:
             self.interpreter.clear_context()
         else:
@@ -194,12 +202,16 @@ class SessionController:
     async def _approve_focused_target(self, invocation):
         if self._original_approve is None:
             return False
-        if invocation.arguments.get("scope") in ("engine", "train"):
+        if self._selection_failed and invocation.name not in GLOBAL_TOOLS:
+            return False
+        if self._follow_control_target and invocation.arguments.get("scope") in ("engine", "train"):
             context = CommandContext(invocation.arguments["scope"], invocation.arguments["tmcc_id"])
             if context != self._selection:
                 try:
                     await self._requested_selection(context)
                 except (AIError, ValueError) as exc:
+                    self._selection_failed = True
+                    self.interpreter.clear_reference()
                     self._emit(
                         SessionEvent("response", response=SessionResponse("error", str(exc), True))
                     )
@@ -330,11 +342,17 @@ class SessionController:
                 context = await self.interpreter.resolve_selection(**selection)
                 await self._requested_selection(context)
             except (AIError, ValueError) as exc:
+                self._selection_failed = True
                 if self._request_selection is None:
                     self._commit_selection(None, origin="command")
                 else:
                     self.interpreter.clear_reference()
-                return SessionResponse("error", str(exc), True)
+                return SessionResponse(
+                    "error",
+                    str(exc) + " Selection did not change. Select an engine/train again "
+                    "before issuing controls.",
+                    True,
+                )
             return SessionResponse("selection", f"Selected {context.scope} {context.tmcc_id}.")
         echo = echo_request(command)
         echo_slash = text.casefold().partition(" ")[0] in {"/echo", "/echooff", "/noecho"}
@@ -372,6 +390,8 @@ class SessionController:
                 else:
                     await self._requested_selection(context)
             except (AIError, ValueError) as exc:
+                self._selection_failed = True
+                self.interpreter.clear_reference()
                 return SessionResponse("error", str(exc), True)
             return SessionResponse("selection")
         started = time.perf_counter()
@@ -389,4 +409,12 @@ class SessionController:
             )
         for phase, seconds in result.timings:
             self._emit(SessionEvent("timing", phase=phase, seconds=seconds))
+        if self._selection_failed and result.status == "blocked":
+            return SessionResponse(
+                "result",
+                "The previous selection failed. Select an engine/train successfully "
+                "before issuing controls; the previous target cannot be used.",
+                True,
+                result,
+            )
         return SessionResponse("result", result=result, error=result.status != "completed")

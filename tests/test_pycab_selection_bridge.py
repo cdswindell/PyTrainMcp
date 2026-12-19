@@ -3,6 +3,7 @@
 import asyncio
 from concurrent.futures import Future
 from dataclasses import dataclass
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -277,5 +278,48 @@ def test_named_control_waits_for_display_commit_and_retains_approval(rejected):
             await session.close()
             assert interpreter.approve is approval
             await bridge.close()
+
+    asyncio.run(exercise())
+
+
+def test_immediate_host_commit_is_not_mistaken_for_an_external_selection():
+    from concurrent.futures import Future
+    from dataclasses import dataclass
+    from unittest.mock import Mock
+
+    @dataclass
+    class Snapshot:
+        scope: str = "ENGINE"
+        tmcc_id: int = 60
+        revision: int = 0
+
+    class ImmediateMonitor:
+        current = Snapshot()
+        callback = None
+
+        def subscribe(self, callback):
+            self.callback = callback
+            return lambda: None
+
+        def request_selection(self, scope, address):
+            future = Future()
+            self.current = Snapshot(scope, address, self.current.revision + 1)
+            # A queued GUI handler may commit before request_selection returns.
+            self.callback(self.current)
+            future.set_result(self.current)
+            return future
+
+    async def exercise():
+        monitor = ImmediateMonitor()
+        external = Mock()
+        controller = SimpleNamespace(select=AsyncMock())
+        bridge = PyCabSelectionBridge(monitor, on_external_selection=external)
+        await bridge.attach(controller)
+        target = CommandContext("engine", 737)
+        assert await bridge.request_selection(target) == target
+        await asyncio.sleep(0)
+        external.assert_not_called()
+        assert controller.select.await_count == 1  # Only initial host synchronization.
+        await bridge.close()
 
     asyncio.run(exercise())

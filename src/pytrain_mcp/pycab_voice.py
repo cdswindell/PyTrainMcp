@@ -7,6 +7,7 @@ import logging
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from threading import Lock, Thread
+from time import perf_counter
 
 from mcp import Client
 
@@ -272,20 +273,31 @@ class LocalVoiceWorker:
         self._processing = asyncio.create_task(self._process(ticket, audio))
 
     async def _process(self, ticket, audio):
+        timings = {}
         try:
             generation = self._session.state.generation
             self.emit("state", message="Transcribing…", ready=False)
+            started = perf_counter()
             text = speech_text(await self._transcriber.transcribe(audio))
+            timings["recognition_seconds"] = perf_counter() - started
             if not self._valid(ticket):
                 return
             if not text:
                 self.emit("message", message="No speech detected.")
                 return
             self.emit("transcript", message=text)
+            self.emit("state", message="Processing command…", ready=False)
+            started = perf_counter()
             response = await self._session.submit(
                 text, navigation=False, expected_generation=generation
             )
+            timings["command_seconds"] = perf_counter() - started
             result = getattr(response, "result", None)
+            timings["model_requests"] = getattr(result, "model_requests", 0)
+            timings["local_control"] = bool(
+                getattr(result, "local_control", False)
+                or getattr(response, "kind", None) in {"selection", "echo"}
+            )
             self.emit("message", message=response.text or (result.text if result else ""))
         except asyncio.CancelledError:
             pass
@@ -301,7 +313,7 @@ class LocalVoiceWorker:
                 self._busy = False
             self._processing = None
             if not self._closed:
-                self.emit("state", message="Hold to talk", ready=True)
+                self.emit("state", message="Hold to talk", ready=True, **timings)
 
     async def _ask_approval(self, invocation):
         if not self._valid():

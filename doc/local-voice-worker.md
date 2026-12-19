@@ -86,6 +86,14 @@ releases cannot duplicate a command. It snapshots selection revision at capture
 start and checks it again before interpretation. The selection bridge suppresses
 its own committed GUI notifications while cancelling external changes. Named
 commands commit the display selection before controls, preserving existing checks.
+If a selection fails, component controls stay blocked until a successful selection;
+the old displayed engine is never used as a fallback. Global HALT remains available.
+
+The worker publishes the final transcript before command interpretation, then
+reports "Processing command…" separately from "Transcribing…". Completion state
+includes optional `recognition_seconds`, `command_seconds`, `model_requests` and
+`local_control` fields. These timings separate speech recognition from command
+resolution, model calls and submission; they do not confirm physical execution.
 
 A Qt-owned bounded PCM device retains audio only in memory. Worker callbacks
 marshal through queued Qt signals and hold no long-lived strong reference to the

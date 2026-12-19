@@ -84,6 +84,13 @@ control. This option does not add authorization; the original approval callback
 still runs. It is opt-in, preserving terminal behavior, and requires a display
 handler. `close()` restores the original interpreter approval callback.
 
+In a display-backed session, a failed selection leaves the displayed engine
+unchanged but blocks subsequent component controls until a successful voice or
+GUI selection. This prevents a follow-up such as "Start up" from using the old
+engine after a misrecognized name. Global HALT and explicit stop-all/shutdown-all
+remain available. The bridge recognizes its own committed display notification
+even when the GUI commits before the request call returns.
+
 See [Steam Deck integration](steam-deck-integration.md) for the actual PyCab
 selection APIs, optional credential gate and Flatpak packaging plan.
 

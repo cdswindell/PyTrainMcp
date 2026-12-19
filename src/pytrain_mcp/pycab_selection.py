@@ -51,7 +51,7 @@ class PyCabSelectionBridge:
         await controller.select(_context(initial), origin="gui")
 
     def _changed(self, snapshot):
-        own_change = self._pending is not None and _context(snapshot) == self._expected
+        own_change = self._expected is not None and _context(snapshot) == self._expected
         if not own_change and self._on_external_selection is not None:
             self._on_external_selection()
         loop = self._loop
@@ -66,7 +66,7 @@ class PyCabSelectionBridge:
             return
         self._revision = snapshot.revision
         context = _context(snapshot)
-        if self._pending is not None and context == self._expected:
+        if self._expected is not None and context == self._expected:
             return  # Our committed GUI notification; the requester adopts it.
         task = self._loop.create_task(self._controller.select(context, origin="gui"))
         self._tasks.add(task)

@@ -52,6 +52,10 @@ class VoiceEvent(TypedDict, total=False):
     request_id: int
     name: str
     arguments: dict[str, Any]
+    recognition_seconds: float
+    command_seconds: float
+    model_requests: int
+    local_control: bool
 
 
 class VoicePublisher(Protocol):

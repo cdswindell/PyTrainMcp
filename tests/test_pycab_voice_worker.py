@@ -7,6 +7,8 @@ from threading import Event
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+
 from pytrain_mcp.pycab_voice import LocalVoiceWorker
 
 
@@ -325,3 +327,58 @@ def test_services_factory_uses_shared_host_path_without_attaching_another_runtim
     assert not worker._thread.is_alive()
     assert released.is_set() and host.unsubscribed
     transcriber.aclose.assert_awaited_once()
+
+
+def test_worker_separates_recognition_and_command_processing_timing(monkeypatch):
+    from pytrain_mcp import pycab_voice
+
+    clock = iter([10.0, 10.12, 10.15, 10.19])
+    monkeypatch.setattr(pycab_voice, "perf_counter", lambda: next(clock))
+    events, observed = Queue(), []
+
+    def publish(event):
+        observed.append(event)
+        events.put(event)
+
+    transcriber = SimpleNamespace(
+        start=AsyncMock(),
+        aclose=AsyncMock(),
+        transcribe=AsyncMock(return_value="Select engine 737"),
+    )
+    session = SimpleNamespace(
+        state=SimpleNamespace(generation=0),
+        close=AsyncMock(),
+        cancel=AsyncMock(),
+        submit=AsyncMock(
+            return_value=SimpleNamespace(kind="selection", text="Selected engine 737.")
+        ),
+    )
+
+    async def factory(_approve):
+        return session
+
+    worker = LocalVoiceWorker(
+        None,
+        None,
+        Monitor(),
+        publish,
+        transcriber_factory=lambda: transcriber,
+        session_factory=factory,
+    )
+    worker.start()
+    try:
+        next_event(events, "state", lambda event: event.get("ready"))
+        worker.submit(worker.begin(), b"fake-audio")
+        finished = next_event(events, "state", lambda event: "command_seconds" in event)
+        assert finished["recognition_seconds"] == pytest.approx(0.12)
+        assert finished["command_seconds"] == pytest.approx(0.04)
+        assert finished["model_requests"] == 0 and finished["local_control"]
+        heard = next(i for i, event in enumerate(observed) if event["kind"] == "transcript")
+        processing = next(
+            i for i, event in enumerate(observed) if event.get("message") == "Processing command…"
+        )
+        assert heard < processing
+    finally:
+        worker.close()
+        worker._thread.join(timeout=4)
+    assert not worker._thread.is_alive()

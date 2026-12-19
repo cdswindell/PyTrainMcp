@@ -79,6 +79,12 @@ the model was already prepared. Allow the model preparation on a first install.
    "Emergency shutdown", and "Houston, we have a problem".
 6. Close the window, relaunch, and verify the model is reused from the cache.
 
+The voice bar retains a separate "Heard:" transcript and reports speech and
+command processing times. A failed voice selection blocks later component
+controls until a successful voice or GUI selection; global HALT stays available.
+These safeguards require a shared-library release newer than 0.9.0. The published
+0.9.0 pilot does not yet contain them.
+
 Record the transcript and displayed target for any unexpected behavior. Mac
 microphone recognition and physical outcomes require this manual live test;
 automated checks use fake audio or saved clips and simulated command delivery.
@@ -110,3 +116,15 @@ Native Qt tests cover Mac F8 capture, input ownership, approval UI and emergency
 access, alongside unchanged Deck voice and cab scaling scenarios. Unit tests cover
 permission grant/denial, native backend isolation, cache/config preservation and
 framework/shared Python library discovery.
+
+### Live microphone diagnostic follow-up
+
+One approved four-second Mac diagnostic had no clipped samples, but the existing
+hint decoded "Amtrak" as "new track". A short fixed hint containing "Amtrak" and
+"switcher" recognized that recording correctly in two local replays; it also
+passed 24 saved speech and eight nonspeech replays. This is a limited diagnostic,
+not evidence of general accuracy. Longer roster prompts sometimes inserted words
+or produced text on noise, so they should be compared with
+`roster_vocabulary: false` when diagnosing recognition. Do not repair misheard
+names into executable targets. The diagnostic recording is temporary local data,
+not a training or feedback corpus, and is not included in the package.

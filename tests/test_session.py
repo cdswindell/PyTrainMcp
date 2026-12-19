@@ -10,12 +10,12 @@ import pytest
 from mcp import Client
 from test_interpreter import ScriptedProvider
 
-from pytrain_mcp.ai import CommandContext, CommandInterpreter
+from pytrain_mcp.ai import AIError, CommandContext, CommandInterpreter
 from pytrain_mcp.ai.approval import ControlApprovalPolicy
 from pytrain_mcp.ai.models import ToolInvocation
 from pytrain_mcp.demo import DemoBackend
 from pytrain_mcp.server import create_server
-from pytrain_mcp.session import SessionController
+from pytrain_mcp.session import SessionController, selection_request
 
 
 def make_interpreter(client, *, approve=None, write=True):
@@ -261,3 +261,78 @@ def test_session_import_does_not_load_terminal_audio_gui_or_native_runtime():
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("follow", [False, True])
+@pytest.mark.parametrize("failure", ["missing_name", "rejected_display", "invalid_id"])
+def test_failed_selection_blocks_followups_until_a_confirmed_target(failure, follow):
+    async def exercise():
+        backend = DemoBackend()
+        approval = AsyncMock(return_value=True)
+        host = AsyncMock(side_effect=lambda target: target)
+        if failure == "rejected_display":
+            host.side_effect = AIError("The display rejected the selection")
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            session = SessionController(
+                make_interpreter(client, approve=approval),
+                selection=CommandContext("engine", 60),
+                request_selection=host,
+                follow_control_target=follow,
+            )
+            phrase = {
+                "missing_name": "Select my new track switcher",
+                "rejected_display": "Select engine 737",
+                "invalid_id": "/engine invalid",
+            }[failure]
+            assert (await session.submit(phrase)).error
+            assert session.state.selection == CommandContext("engine", 60)
+            response = await session.submit("Start up")
+            assert response.error and response.result.status == "blocked"
+            assert "previous selection failed" in response.text
+            assert not backend.events
+            approval.assert_not_called()
+            # Engine selection failures never disable the explicit global HALT path.
+            assert (await session.submit("all stop")).result.status == "completed"
+            assert backend.events[-1]["operation"] == "halt"
+            host.side_effect = lambda target: target
+            assert not (await session.submit("Select engine 737")).error
+            assert (await session.submit("Start up")).result.status == "completed"
+            assert backend.events[-1]["tmcc_id"] == 737
+            assert not any(item.get("tmcc_id") == 60 for item in backend.events)
+            await session.close()
+
+    asyncio.run(exercise())
+
+
+def test_gui_selection_can_recover_after_voice_resolution_failure():
+    async def exercise():
+        backend = DemoBackend()
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            session = SessionController(
+                make_interpreter(client, approve=AsyncMock(return_value=True)),
+                selection=CommandContext("engine", 60),
+                request_selection=AsyncMock(side_effect=lambda target: target),
+                follow_control_target=True,
+            )
+            assert (await session.submit("Select missing engine")).error
+            assert (await session.submit("Ring the bell once")).error
+            assert not backend.events
+            await session.select(CommandContext("engine", 737), origin="gui")
+            assert (await session.submit("Ring the bell once")).result.status == "completed"
+            assert backend.events[-1]["tmcc_id"] == 737
+            await session.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Select my Amtrak switcher.",
+        "Could you select my Amtrak switcher?",
+        "Would you please select my Amtrak switcher?",
+        "Can you choose my Amtrak switcher?",
+    ],
+)
+def test_conversational_selection_prefixes_stay_local(phrase):
+    assert selection_request(phrase) == {"query": "Amtrak switcher", "scope": "engine"}
