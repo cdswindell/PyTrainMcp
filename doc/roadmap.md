@@ -118,3 +118,15 @@ This supersedes the earlier deferral of that implementation. All five scopes
 are queried and words deduplicated; bounded context and the fixed-only comparison
 option are documented in [local voice worker](local-voice-worker.md). Opt-in
 correction/audio feedback collection remains deferred and is not enabled.
+
+
+## Distribution target: normal PyCab entry points
+
+Production voice support must launch through `cli/pycab-qt.py` and the installed
+`pycab-qt` command. The private Mac pilot script is temporary test packaging.
+Normal PyCab setup should manage its optional shared MCP dependency, native
+transcription runtime, persistent model cache and saved voice preferences.
+On macOS, microphone app identity/permissions must be handled behind the regular
+launch flow. Voice capture remains explicitly push-to-talk, with the existing
+selection, cancellation and control checks. Finish live Mac validation before
+integrating and testing the Steam Deck Flatpak; Android remains deferred.
