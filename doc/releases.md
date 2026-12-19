@@ -5,7 +5,11 @@ MCP server and terminal entry points. It does not bundle Qt, native speech binar
 model weights, recordings or real `.env` files. PyCab's Mac application and Deck
 Flatpak must pin the tested library version and provision their own platform
 runtime. PyTrain remains optional here so a no-GPIO PyCab installation does not
-accidentally install a second standard PyTrain distribution.
+accidentally install a second PyTrain distribution. The optional `native` extra
+and source `requirements.txt` select `pytrain-ogr-nogpio>=2.20.1,<4`, matching Mac
+and Deck clients. A host already using standard `pytrain-ogr` should install the
+MCP base package (plus any needed cloud extras) without the `native` extra; the
+two distributions provide the same `pytrain` module and must not be combined.
 
 ## Trusted Publisher
 

@@ -43,10 +43,12 @@ Run directly from a GitHub checkout using `cli/pytrain-chat.py` or
 load the checkout's `src` directory; no installation of PyTrainMcp,
 editable or otherwise, is needed. Use your existing virtual environment,
 preferably outside the checkout. `requirements.txt` installs only the
-dependencies, including OpenAI for the chat console and standard PyTrain
-(`pytrain-ogr>=2.17.14,<3`) for live layouts. To upgrade an existing source
+dependencies, including OpenAI for the chat console and no-GPIO PyTrain
+(`pytrain-ogr-nogpio>=2.20.1,<4`) for live layouts. To upgrade an existing no-GPIO
 environment, run `python -m pip install --upgrade -r requirements.txt`.
 Package installations keep native support in the optional `native` extra.
+If your environment already contains standard PyTrain or another variant, use
+the host installation described below instead of installing a second variant.
 
 If you have installed a built PyTrainMcp package into your environment, use
 the equivalent `pytrain-chat` and `pytrain-mcp` console commands instead.
@@ -68,10 +70,10 @@ It has no network connection to PyTrain, and all roster data is simulated.
 ### Connect to a real layout
 
 The source requirements include PyTrain. To install or upgrade only the native
-dependency (standard PyTrain distribution), use:
+dependency (no-GPIO PyTrain distribution), use:
 
 ```bash
-python -m pip install --upgrade 'pytrain-ogr>=2.17.14,<3'
+python -m pip install --upgrade 'pytrain-ogr-nogpio>=2.20.1,<4'
 ```
 
 Select exactly one connection mode. For an existing running PyTrain server, use
@@ -114,7 +116,7 @@ try to reconnect repeatedly in the same process.
 
 On a Steam Deck or in another host with PyTrain already installed, install the
 built `pytrain-mcp` package without the `native` extra (use `[voice]` for voice
-dependencies). Source checkout requirements target the Mac development setup. Do not install multiple PyTrain
+dependencies). Source checkout requirements use the no-GPIO variant for Mac and Deck clients. Do not install multiple PyTrain
 distributions (e.g. `pytrain-ogr`, `pytrain-ogr-nogpio`, `pytrain-ogr-deck`)
 into a single environment; they provide the same Python package.
 
