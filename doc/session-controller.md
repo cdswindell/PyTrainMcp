@@ -57,6 +57,12 @@ history, startup receipts and fast/model dispatch retain their terminal behavior
 history/targets; GUI selection updates clear the implicit last target while
 retaining bounded query history and startup receipts.
 
+A single leading `- ` list marker on a one-line utterance is ignored before
+selection and fast/model routing. Some local transcriptions add this formatting.
+The voice adapter still displays the original transcript. Negations are retained;
+numeric signs, doubled markers and multi-line lists are not unwrapped. This does
+not change target verification or permit a partial compound request to run.
+
 ## Selection, cancellation and recorded input
 
 `select(context, origin="gui")` adopts an external selection without requesting

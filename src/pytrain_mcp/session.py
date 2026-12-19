@@ -332,6 +332,11 @@ class SessionController:
         if not isinstance(command, str) or not command.strip() or len(command) > 4000:
             return SessionResponse("error", "Enter a command of 1–4000 characters.", True)
         text = command.strip()
+        # Local speech can prefix a single utterance with a list marker. Keep
+        # negations, numeric signs and multi-line/list output unchanged.
+        if "\n" not in text and "\r" not in text:
+            text = re.sub(r"^-[ \t]+(?=[A-Za-z])", "", text, count=1)
+        command = text
         if navigation and text.casefold() in {"/quit", "quit", "q"}:
             return SessionResponse("quit")
         if navigation and text == "/help":

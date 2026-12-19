@@ -9,10 +9,11 @@ from unittest.mock import AsyncMock
 import pytest
 from mcp import Client
 from test_interpreter import ScriptedProvider
+from test_session_startups import roster
 
 from pytrain_mcp.ai import AIError, CommandContext, CommandInterpreter
 from pytrain_mcp.ai.approval import ControlApprovalPolicy
-from pytrain_mcp.ai.models import ToolInvocation
+from pytrain_mcp.ai.models import ModelTurn, ToolInvocation
 from pytrain_mcp.demo import DemoBackend
 from pytrain_mcp.server import create_server
 from pytrain_mcp.session import SessionController, selection_request
@@ -336,3 +337,100 @@ def test_gui_selection_can_recover_after_voice_resolution_failure():
 )
 def test_conversational_selection_prefixes_stay_local(phrase):
     assert selection_request(phrase) == {"query": "Amtrak switcher", "scope": "engine"}
+
+
+@pytest.mark.parametrize("owner", ["its", "it's"])
+@pytest.mark.parametrize("prefix", ["", "- "])
+def test_named_compound_with_speech_list_marker_uses_fresh_target(owner, prefix):
+    async def exercise():
+        backend = roster()
+        provider = ScriptedProvider()
+        approval = AsyncMock(return_value=True)
+        host = AsyncMock(side_effect=lambda target: target)
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            interpreter = CommandInterpreter(
+                client,
+                provider,
+                write=True,
+                fast_controls=True,
+                remember_control_target=True,
+                approve=approval,
+                max_tool_calls=16,
+            )
+            session = SessionController(
+                interpreter,
+                selection=CommandContext("engine", 737),
+                request_selection=host,
+                follow_control_target=True,
+            )
+            response = await session.submit(
+                f"{prefix}Fire up my Biden engine and blow {owner} horn twice.",
+                navigation=False,
+            )
+            assert not response.error
+            assert response.result.local_control and response.result.model_requests == 0
+            assert not provider.requests
+            assert session.state.selection == CommandContext("engine", 88)
+            host.assert_awaited_once_with(CommandContext("engine", 88))
+            assert [event["tmcc_id"] for event in backend.events] == [88, 88, 88]
+            assert [event["action"] for event in backend.events] == [
+                "startup_delayed",
+                "horn",
+                "horn",
+            ]
+            assert approval.await_count == 2
+            await session.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "phrase,expected",
+    [
+        ("- Do not start Biden.", "Do not start Biden."),
+        ("- 20 steps", "- 20 steps"),
+        ("-- Fire up Biden", "-- Fire up Biden"),
+        ("- Fire up Biden\n- blow its horn twice", "- Fire up Biden\n- blow its horn twice"),
+    ],
+)
+def test_speech_marker_normalization_preserves_negation_signs_and_multiple_lines(phrase, expected):
+    async def exercise():
+        backend = roster()
+        provider = ScriptedProvider(ModelTurn("Please clarify."))
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            session = SessionController(
+                CommandInterpreter(client, provider, write=True, fast_controls=True),
+                selection=CommandContext("engine", 737),
+            )
+            await session.submit(phrase, navigation=False)
+            assert provider.requests[0][1] == expected
+            assert not backend.events
+            await session.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("prefix", ["", "- "])
+@pytest.mark.parametrize("position", ["out", "thru"])
+def test_switch_direction_comes_from_position_not_throw_verb(prefix, position):
+    async def exercise():
+        backend = DemoBackend()
+        backend._rows["switch"].append(
+            {**backend._rows["switch"][0], "tmcc_id": 12, "road_name": "Test switch 12"}
+        )
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            session = SessionController(
+                make_interpreter(client, approve=AsyncMock(return_value=True)),
+                selection=CommandContext("engine", 737),
+            )
+            response = await session.submit(f"{prefix}Throw switch 12 {position}")
+            assert not response.error and response.result.model_requests == 0
+            writes = [
+                event for event in response.result.executions if not event.invocation.read_only
+            ]
+            assert len(writes) == 1
+            assert writes[0].invocation.name == "set_switch"
+            assert writes[0].invocation.arguments == {"tmcc_id": 12, "position": position}
+            await session.close()
+
+    asyncio.run(exercise())
