@@ -18,6 +18,7 @@ from . import chat
 from .__main__ import _timeout
 from .ai import AIError
 from .ai.providers.openai import DEFAULT_MODEL, _failure_detail
+from .interfaces import Transcriber
 
 DEFAULT_TRANSCRIPTION_MODEL = "gpt-transcribe"
 SAMPLE_RATE = 16000
@@ -30,10 +31,6 @@ class VoiceError(AIError):
 
 class Recorder(Protocol):
     async def capture(self, stop) -> bytes: ...
-
-
-class Transcriber(Protocol):
-    async def transcribe(self, audio: bytes) -> str: ...
 
 
 def _wav(pcm: bytes) -> bytes:

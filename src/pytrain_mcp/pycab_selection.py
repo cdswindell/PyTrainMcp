@@ -6,6 +6,7 @@ import asyncio
 import logging
 
 from .ai import AIError, CommandContext
+from .interfaces import SelectionHost
 
 log = logging.getLogger(__name__)
 
@@ -27,7 +28,7 @@ class PyCabSelectionBridge:
     Display changes use the controller hook, including optional control-target follow.
     """
 
-    def __init__(self, monitor, *, on_external_selection=None):
+    def __init__(self, monitor: SelectionHost, *, on_external_selection=None):
         self._on_external_selection = on_external_selection
         self.monitor = monitor
         self._controller = None

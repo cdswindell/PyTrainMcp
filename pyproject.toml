@@ -38,6 +38,7 @@ dev = [
     "pytest>=8,<10",
     "ruff>=0.11,<1",
     "tox>=4,<5",
+    "pyyaml>=6,<7",
 ]
 
 [project.scripts]
@@ -52,6 +53,9 @@ PyTrain = "https://github.com/cdswindell/PyLegacy"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+pytrain_mcp = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

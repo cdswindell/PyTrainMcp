@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from threading import Lock, Thread
 
 from mcp import Client
 
-from .ai import AIError, CommandInterpreter
-from .ai.approval import ControlApprovalPolicy
+from .ai import AIError
+from .application import create_command_session
+from .interfaces import CommandServices, ManagedTranscriber, SelectionHost, VoicePublisher
 from .local_voice import LocalVoiceConfig, LocalWhisperTranscriber, speech_text
 from .pycab_selection import PyCabSelectionBridge
 from .server import create_attached_server
 from .services import MCPServices
-from .session import SessionController
 
 log = logging.getLogger(__name__)
 
@@ -68,16 +70,20 @@ class LocalVoiceWorker:
         self,
         config_path,
         runtime,
-        monitor,
-        publish,
+        monitor: SelectionHost,
+        publish: VoicePublisher,
         *,
-        transcriber_factory=None,
+        transcriber_factory: Callable[[], ManagedTranscriber] | None = None,
         session_factory=None,
+        services_factory: Callable[[], AbstractAsyncContextManager[CommandServices]] | None = None,
     ):
         self.config_path, self.runtime, self.monitor = config_path, runtime, monitor
         self.publish = publish
         self.transcriber_factory = transcriber_factory
+        if session_factory is not None and services_factory is not None:
+            raise ValueError("Supply either a session factory or a services factory, not both.")
         self.session_factory = session_factory
+        self.services_factory = services_factory
         self._lock = Lock()
         self._ready = False
         self._busy = False
@@ -128,6 +134,15 @@ class LocalVoiceWorker:
                 else:
                     self._unsubscribe = None
 
+    @asynccontextmanager
+    async def _command_services(self):
+        if self.services_factory is not None:
+            async with self.services_factory() as services:
+                yield services
+        else:
+            async with Client(create_attached_server(self.runtime, write=True)) as client:
+                yield MCPServices(client)
+
     async def _serve(self):
         self._loop = asyncio.get_running_loop()
         self._stop = asyncio.Event()
@@ -157,17 +172,7 @@ class LocalVoiceWorker:
                 provider, sdk = await configured_provider(config, self.emit)
                 if self._closed:
                     return
-                async with Client(create_attached_server(self.runtime, write=True)) as client:
-                    services = MCPServices(client)
-                    policy = ControlApprovalPolicy(
-                        preview_speed=services.preview_speed, request_approval=self._ask_approval
-                    )
-
-                    async def approve(invocation):
-                        if not self._valid():
-                            return False
-                        return await policy(invocation)
-
+                async with self._command_services() as services:
                     bridge = PyCabSelectionBridge(self.monitor, on_external_selection=self.cancel)
 
                     async def select(context):
@@ -180,18 +185,13 @@ class LocalVoiceWorker:
                             self._ticket = (epoch, self.monitor.current)
                         return committed
 
-                    interpreter = CommandInterpreter(
-                        client,
+                    self._session = create_command_session(
+                        services,
                         provider,
                         write=True,
-                        approve=approve,
-                        fast_controls=True,
-                        remember_control_target=True,
-                        history_turns=6,
-                    )
-                    self._session = SessionController(
-                        interpreter,
                         request_selection=select,
+                        request_approval=self._ask_approval,
+                        is_current=self._valid,
                         follow_control_target=True,
                     )
                     await bridge.attach(self._session)
@@ -225,7 +225,7 @@ class LocalVoiceWorker:
             else:
                 await transcriber.aclose()
 
-    async def _ready_loop(self, transcriber):
+    async def _ready_loop(self, transcriber: ManagedTranscriber):
         self._transcriber = transcriber
         with self._lock:
             if self._closed:

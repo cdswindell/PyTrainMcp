@@ -1,4 +1,4 @@
-"""Bounded natural-language interpretation with local, schema-validated MCP calls."""
+"""Bounded natural-language interpretation over schema-validated command services."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from ..identity import normalize_bt_id, resolve_identity
+from ..interfaces import CommandServices
 from .fast_controls import broadcast_shutdown_arguments, broadcast_stop_arguments, local_control
 from .fast_plans import layout_identity
 from .models import (
@@ -208,7 +209,7 @@ def _json_object(raw: str) -> dict[str, Any]:
 
 
 class CommandInterpreter:
-    """Translate one explicit user utterance at a time using a connected local MCP client.
+    """Translate one explicit utterance through a borrowed command-services port.
 
     Writes require both write=True and an affirmative asynchronous approval
     callback. No model decides whether an invocation is authorized.
@@ -233,6 +234,7 @@ class CommandInterpreter:
         history_chars: int = 12000,
         remember_control_target: bool = False,
         fast_controls: bool = False,
+        services: CommandServices | None = None,
     ):
         if type(max_rounds) is not int or not 1 <= max_rounds <= 20:
             raise ValueError("max_rounds must be an integer from 1 to 20.")
@@ -256,7 +258,12 @@ class CommandInterpreter:
         self.history_chars = history_chars
         self._history: list[dict[str, str]] = []
         self._history_context: CommandContext | None = None
-        self.client = client
+        self.client = client  # Retained for existing callers; the command port is borrowed.
+        if services is None:
+            from ..services import MCPServices
+
+            services = MCPServices(client)
+        self.services = services
         self.provider = provider
         self.write = write
         self.approve = approve
@@ -403,7 +410,8 @@ class CommandInterpreter:
             )
             try:
                 result = await asyncio.wait_for(
-                    self.client.call_tool(invocation.name, invocation.arguments), self.tool_timeout
+                    self.services.call_tool(invocation.name, invocation.arguments),
+                    self.tool_timeout,
                 )
                 if result.is_error or not isinstance(result.structured_content, dict):
                     raise AIError("Could not resolve selection.")
@@ -432,9 +440,11 @@ class CommandInterpreter:
         # MCP list_tools is paginated; fail closed instead of using a partial
         # catalog if a remote implementation repeats cursors indefinitely.
         for _ in range(10):
-            page = await asyncio.wait_for(self.client.list_tools(cursor=cursor), self.tool_timeout)
+            page = await asyncio.wait_for(
+                self.services.list_tools(cursor=cursor), self.tool_timeout
+            )
             for tool in page.tools:
-                annotation = getattr(tool.annotations, "read_only_hint", None)
+                annotation = tool.read_only_hint
                 read_only = tool.name in _READ_TOOLS and annotation is True
                 writable = self.write and tool.name in _WRITE_TOOLS and annotation is False
                 if not (read_only or writable):
@@ -540,7 +550,7 @@ class CommandInterpreter:
                 result = await asyncio.wait_for(
                     measured(
                         "MCP discovery/state/control",
-                        self.client.call_tool(invocation.name, invocation.arguments),
+                        self.services.call_tool(invocation.name, invocation.arguments),
                     ),
                     self.tool_timeout,
                 )
@@ -576,7 +586,7 @@ class CommandInterpreter:
                 result = await asyncio.wait_for(
                     measured(
                         "MCP discovery/state/control",
-                        self.client.call_tool(query.name, query.arguments),
+                        self.services.call_tool(query.name, query.arguments),
                     ),
                     self.tool_timeout,
                 )
@@ -929,7 +939,7 @@ class CommandInterpreter:
                     result = await asyncio.wait_for(
                         measured(
                             "MCP discovery/state/control",
-                            self.client.call_tool(invocation.name, invocation.arguments),
+                            self.services.call_tool(invocation.name, invocation.arguments),
                         ),
                         self.tool_timeout,
                     )

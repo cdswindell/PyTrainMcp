@@ -270,3 +270,59 @@ def test_cancelled_capture_reopens_worker_without_accepting_its_old_ticket():
         worker.close()
         worker._thread.join(timeout=4)
     assert not worker._thread.is_alive()
+
+
+def test_services_factory_uses_shared_host_path_without_attaching_another_runtime(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    from pytrain_mcp import pycab_voice
+    from tests.test_shared_interfaces import QueryServices
+
+    class Host(Monitor):
+        unsubscribed = False
+
+        def subscribe(self, _callback):
+            def unsubscribe():
+                self.unsubscribed = True
+
+            return unsubscribe
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("An injected services port must not attach a runtime")
+
+    monkeypatch.setattr(pycab_voice, "create_attached_server", forbidden)
+    released = Event()
+
+    @asynccontextmanager
+    async def services():
+        try:
+            yield QueryServices()
+        finally:
+            released.set()
+
+    events = Queue()
+    host = Host()
+    transcriber = SimpleNamespace(
+        start=AsyncMock(), aclose=AsyncMock(), transcribe=AsyncMock(return_value="enable echo")
+    )
+    worker = LocalVoiceWorker(
+        None,
+        None,
+        host,
+        events.put,
+        transcriber_factory=lambda: transcriber,
+        services_factory=services,
+    )
+    worker.start()
+    try:
+        next_event(events, "state", lambda e: e.get("ready"))
+        worker.submit(worker.begin(), b"capture")
+        result = next_event(events, "message")
+        assert result["message"] == "PyTrain command echo enabled."
+        next_event(events, "state", lambda e: e.get("ready"))
+    finally:
+        worker.close()
+        worker._thread.join(timeout=4)
+    assert not worker._thread.is_alive()
+    assert released.is_set() and host.unsubscribed
+    transcriber.aclose.assert_awaited_once()

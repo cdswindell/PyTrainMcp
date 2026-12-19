@@ -593,3 +593,11 @@ files to fill missing keys, or add `--replace` to update existing shared values.
 Explicit process environment overrides still win at runtime. Restart consumers
 after changes. The existing trusted-LAN cache connection pulls only these three keys from the
 selected PyTrain server; it adds no encryption, certificates, or client setup. See [PyTrain shared environment documentation](https://github.com/cdswindell/PyLegacy/blob/master/doc/shared-environment.md).
+
+### Embedding and Python releases
+
+Use the [shared embedding API](doc/shared-interfaces.md) for host selection,
+transcription and command-service contracts. Existing Mac/Deck adapter imports
+remain compatible. See [Python releases](doc/releases.md) for build-only workflow
+validation, version/tag checks and PyPI Trusted Publishing. Native speech runtimes
+and model caches remain part of application packaging, not the Python wheel.

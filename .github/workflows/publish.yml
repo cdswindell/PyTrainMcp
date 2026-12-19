@@ -1,0 +1,92 @@
+name: Python package release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pypi-${{ github.event.release.tag_name || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m pip install ".[dev,native,openai]"
+      - name: Verify release identity and master ancestry
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          python tools/check_release.py --tag "$RELEASE_TAG" --prerelease "$RELEASE_PRERELEASE"
+          git merge-base --is-ancestor HEAD origin/master
+      - run: python -m ruff check .
+      - run: python -m ruff format --check .
+      - run: python -m pytest
+        env:
+          PYTRAIN_MCP_REQUIRE_NATIVE_TESTS: "1"
+          PYTRAIN_MCP_REQUIRE_OPENAI_TESTS: "1"
+
+  build:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build twine packaging
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      - run: python tools/check_release.py --dist dist
+      - name: Install and smoke-test the built wheel outside the checkout
+        run: |
+          python -m venv "$RUNNER_TEMP/package-smoke"
+          "$RUNNER_TEMP/package-smoke/bin/python" -m pip install dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/package-smoke/bin/python" -c 'from pytrain_mcp.api import VoiceWorker, create_command_session'
+          "$RUNNER_TEMP/package-smoke/bin/pytrain-chat" --help
+          "$RUNNER_TEMP/package-smoke/bin/pytrain-voice" --help
+          "$RUNNER_TEMP/package-smoke/bin/pytrain-mcp" --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-distributions
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'release' && github.event.action == 'published' && github.repository == 'cdswindell/PyTrainMcp'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/pytrain-mcp
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-distributions
+          path: dist
+      - name: Publish the verified distributions using Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          attestations: true
