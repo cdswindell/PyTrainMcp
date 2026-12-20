@@ -39,6 +39,7 @@ from .models import (
     ToolSpec,
     UnresolvedSelection,
 )
+from .target_policy import missing_lifecycle_target
 from .tool_policy import BROADCAST_TOOLS, GLOBAL_TOOLS
 from .tool_policy import WRITE_TOOLS as _WRITE_TOOLS
 
@@ -734,6 +735,13 @@ class CommandInterpreter:
                 tuple(timings.items()),
                 model_requests,
                 local_session is not None,
+            )
+
+        if missing_scope := missing_lifecycle_target(command):
+            return finish(
+                "blocked",
+                f"The {missing_scope} name or TMCC ID is missing. Specify the target again; "
+                "the selected component was not substituted.",
             )
 
         broadcast_request = broadcast_shutdown_arguments(command)

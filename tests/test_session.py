@@ -340,7 +340,7 @@ def test_conversational_selection_prefixes_stay_local(phrase):
 
 
 @pytest.mark.parametrize("owner", ["its", "it's"])
-@pytest.mark.parametrize("prefix", ["", "- "])
+@pytest.mark.parametrize("prefix", ["", "- ", "-"])
 def test_named_compound_with_speech_list_marker_uses_fresh_target(owner, prefix):
     async def exercise():
         backend = roster()
@@ -388,6 +388,7 @@ def test_named_compound_with_speech_list_marker_uses_fresh_target(owner, prefix)
     "phrase,expected",
     [
         ("- Do not start Biden.", "Do not start Biden."),
+        ("-Do not start Biden.", "Do not start Biden."),
         ("- 20 steps", "- 20 steps"),
         ("-- Fire up Biden", "-- Fire up Biden"),
         ("- Fire up Biden\n- blow its horn twice", "- Fire up Biden\n- blow its horn twice"),
@@ -410,7 +411,7 @@ def test_speech_marker_normalization_preserves_negation_signs_and_multiple_lines
     asyncio.run(exercise())
 
 
-@pytest.mark.parametrize("prefix", ["", "- "])
+@pytest.mark.parametrize("prefix", ["", "- ", "-"])
 @pytest.mark.parametrize("position", ["out", "thru"])
 def test_switch_direction_comes_from_position_not_throw_verb(prefix, position):
     async def exercise():

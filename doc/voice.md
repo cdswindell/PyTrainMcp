@@ -444,3 +444,28 @@ text; they do not establish acoustic recognition accuracy or retrain Whisper.
 For horn/whistle requests, “at once” is also accepted as an immediate ordinary
 single blast, such as “Blow the whistle at once.” It does not enable held horn
 behavior or change the scheduling of repeated blasts.
+
+## Incomplete lifecycle targets
+
+An explicit bare type needs a target: “start engine” or “shut down engine
+immediately silently” is blocked and asks for the engine/train name or TMCC ID.
+Neither the fast path nor model interpretation may silently substitute the
+selected engine for that missing slot. Compound requests are checked before any
+prefix can submit a control. This is a clarification request, not an added live
+control approval prompt.
+
+Selected-target requests such as “start up,” “start her,” and “start the engine”
+retain their existing behavior. Stop and HALT policies are unchanged. This guard
+recognizes missing target text; it cannot detect a recognizer changing a valid
+spoken ID 88 into another valid ID 8. Unvalidated constrained decoding remains
+outside the production worker.
+
+Explicit numeric ID slots also accept faithful written forms such as “engine
+8-8,” “engine 8 eight,” and “engine 6,039.” Only one to four individual digit
+tokens or a valid four-digit thousands grouping are accepted. Decimal 8.8,
+letters E/EE, malformed comma groups and mixed multi-digit groups are not guessed
+into an address. Bare road-number query behavior is unchanged.
+
+The equivalent verb spelling “start-up” is accepted. A single leading speech
+list marker may be followed immediately by a command, such as “-Start-up engine
+9,999.” Numeric minus signs, double dashes and multi-line lists remain unchanged.

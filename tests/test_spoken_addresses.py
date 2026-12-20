@@ -34,6 +34,12 @@ def test_every_address_accepts_its_spoken_digits_with_leading_zeros():
         ("one", 1),
         ("eighty-eight", 88),
         ("eight eight", 88),
+        ("8-8", 88),
+        ("8 8", 88),
+        ("eight 8", 88),
+        ("8 eight", 88),
+        ("6,039", 6039),
+        ("9,999", 9999),
         ("zero zero eight eight", 88),
         ("one hundred and five", 105),
         ("nine hundred ninety-nine", 999),
@@ -71,6 +77,11 @@ def test_uncertain_letters_do_not_become_numeric_addresses(words):
         "minus one",
         "-1",
         "-eight",
+        "-8",
+        "88 8",
+        "8,8",
+        "1,00",
+        "10,000",
     ],
 )
 def test_malformed_numeric_selection_is_rejected_without_a_name_query(words):
@@ -83,6 +94,8 @@ def test_malformed_numeric_selection_is_rejected_without_a_name_query(words):
     "phrase,action",
     [
         ("Start up engine eight eight", "startup_delayed"),
+        ("Start up engine 8-8", "startup_delayed"),
+        ("Start-up engine 8-8", "startup_delayed"),
         ("Shut down engine eighty-eight silently", "shutdown_immediate"),
         ("Shut down engine eight eight silently", "shutdown_immediate"),
         ("Start up engine zero zero eight eight", "startup_delayed"),
@@ -274,3 +287,27 @@ def test_out_of_range_selection_never_resolves_another_engines_road_number():
             await session.close()
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("text", ["8.8", "E.E.", "E8", "eight eighty eight"])
+def test_non_digit_labels_decimals_and_mixed_cardinals_are_not_concatenated(text):
+    assert address_value(text) is None
+
+
+def test_grouped_digits_keep_the_exact_address_in_actual_submission():
+    backend = roster()
+    backend._rows["engine"].append(dict(backend._rows["engine"][-1], tmcc_id=6039))
+    result, backend = asyncio.run(
+        run(
+            ScriptedProvider(),
+            "Start engine 6,039",
+            demo=backend,
+            write=True,
+            fast_controls=True,
+            approve=AsyncMock(return_value=True),
+            context=CommandContext("engine", 737),
+        )
+    )
+    assert result.status == "completed" and result.model_requests == 0
+    assert len(backend.events) == 1
+    assert backend.events[0]["tmcc_id"] == 6039

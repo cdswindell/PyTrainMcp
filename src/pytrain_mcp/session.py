@@ -379,7 +379,7 @@ class SessionController:
         # Local speech can prefix a single utterance with a list marker. Keep
         # negations, numeric signs and multi-line/list output unchanged.
         if "\n" not in text and "\r" not in text:
-            text = re.sub(r"^-[ \t]+(?=[A-Za-z])", "", text, count=1)
+            text = re.sub(r"^-[ \t]*(?=[A-Za-z])", "", text, count=1)
             # The recognizer can separate command words with commas. Preserve
             # commas between digits, including numeric/grouping punctuation.
             text = re.sub(

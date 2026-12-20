@@ -152,8 +152,11 @@ def address_value(text):
     text = text.casefold().strip()
     if text.startswith("-"):
         return None
+    if re.fullmatch(r"[1-9],[0-9]{3}", text):
+        return int(text.replace(",", ""))
     words = text.replace("-", " ").split()
     digits = {word: value for word, value in _ONES.items() if value < 10}
+    digits.update({str(value): value for value in range(10)})
     if 1 <= len(words) <= 4 and all(word in digits for word in words):
         return int("".join(str(digits[word]) for word in words))
     value = number_value(text)
@@ -162,7 +165,7 @@ def address_value(text):
 
 def is_number_phrase(text):
     """Identify explicit numeric slots that must not fall back to road-name queries."""
-    words = text.casefold().replace("-", " ").split()
+    words = text.casefold().replace("-", " ").replace(",", " ").split()
     vocabulary = set(_ONES) | set(_TENS) | {"hundred", "thousand", "and", "minus"}
     return bool(words) and all(
         word in vocabulary or (word.isascii() and word.isdecimal()) for word in words

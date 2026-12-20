@@ -78,7 +78,7 @@ def _selected_control(command: str, context: CommandContext | None):
         label = "Bell " + args["state"]
     else:
         start = re.fullmatch(
-            rf"(?:start(?: up)?|startup|fire up)(?: {target})?(?: ({_MODIFIER}))?", text
+            rf"(?:start(?:[ -]up)?|startup|fire up)(?: {target})?(?: ({_MODIFIER}))?", text
         )
         shutdown = re.fullmatch(
             rf"(?:shut(?: {target})? down|shutdown(?: {target})?)(?: ({_MODIFIER}))?", text
@@ -153,13 +153,13 @@ def _single_control(command: str, context: CommandContext | None, layout_referen
     args = {}
     target = None
     lifecycle = re.fullmatch(
-        rf"(start(?: up)?|startup|fire up|shut down|shutdown) (.+?)(?: ({_MODIFIER}))?", text
+        rf"(start(?:[ -]up)?|startup|fire up|shut down|shutdown) (.+?)(?: ({_MODIFIER}))?", text
     )
     shutdown = re.fullmatch(rf"shut (.+?) down(?: ({_MODIFIER}))?", text)
     if lifecycle or shutdown:
         if lifecycle:
             verb, target, modifier = lifecycle.groups()
-            starting = verb in ("start", "start up", "startup", "fire up")
+            starting = verb in ("start", "start up", "start-up", "startup", "fire up")
         else:
             target, modifier = shutdown.groups()
             starting = False
@@ -264,8 +264,6 @@ def local_control(command: str, context: CommandContext | None, *, layout_refere
 def _target_resolution(target):
     """Accept literal name slots, rejecting references and compound/timed clauses."""
     target = re.sub(r"^(?:the|my) ", "", target)
-    if not re.fullmatch(r"[\w][\w '’-]*", target):
-        return None
     explicit = re.fullmatch(
         r"(engine|locomotive|train|tmcc(?: id)?) (?:tmcc(?: id)? |number )?(.+)", target
     )
@@ -279,6 +277,8 @@ def _target_resolution(target):
             }
         if is_number_phrase(explicit.group(2)):
             raise AIError("Specify a complete engine/train TMCC ID between 1 and 9999.")
+    if not re.fullmatch(r"[\w][\w '’-]*", target):
+        return None
     words = set(re.findall(r"[^\W_]+", target))
     if words & {
         "and",

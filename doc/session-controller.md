@@ -167,3 +167,13 @@ uniquely before selecting a numeric target. Startup-memory name/BT correlations
 still use fresh metadata rather than guessing identities. Native snapshots retain reported protocol metadata and configured limits even
 when operating state is unknown; unknown motion and operating values remain null. Unsupported protocols, command ranges, permissions,
 cancellation and delivery receipts retain their existing checks.
+
+## Missing names and IDs in lifecycle requests
+
+The interpreter checks incomplete explicit engine/train lifecycle targets before
+tool discovery or model requests. “Shut down engine immediately silently” must
+ask for a target, even when the GUI has engine 737 selected. Selected references
+such as “shut her down” remain valid. This guard applies with local fast controls
+enabled or disabled and checks compound clauses before any control executes.
+It is not an acoustic confidence check and cannot repair or detect a different
+valid number produced by transcription.
