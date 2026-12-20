@@ -133,6 +133,11 @@ integrating and testing the Steam Deck Flatpak; Android remains deferred.
 
 ## Number recognition coverage
 
+The target is 30/30 correctly understood quiet validation commands, accurate
+railway vocabulary, and reliable spoken numbers. Exhaustive text-parser coverage
+now checks cardinal and digit-by-digit forms for every ID from 1 through 9999.
+Acoustic recognition remains a separate validation requirement.
+
 Build a dedicated speech evaluation set for TMCC IDs from 1 through 9999 and
 individual digits 0 through 9. Cover whole-number and digit-by-digit forms,
 including “eighty-eight” and “eight eight,” hundreds and thousands, and road

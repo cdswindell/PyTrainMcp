@@ -3,7 +3,7 @@
 import json
 import re
 
-from .alexa_grammar import recognize_alexa
+from .alexa_grammar import address_value, is_number_phrase, recognize_alexa
 from .fast_alexa import alexa_control
 from .fast_auxiliary import auxiliary_intent
 from .fast_driving import driving_intent
@@ -215,6 +215,14 @@ def local_control(command: str, context: CommandContext | None, *, layout_refere
         return None
     text = " ".join(command.casefold().strip().split()).rstrip(".!?")
     whole = _alexa_plan(text, context)
+    if whole is None:
+        try:
+            # A cardinal such as "one thousand and one" is one complete target.
+            whole = _single_control(text, context, layout_references)
+        except AIError:
+            if not re.search(r"\s(?:and|then)\s|;", text):
+                raise
+            # Validate every compound clause below before submitting any prefix.
     clauses = (
         [text] if whole is not None else re.split(r"\s*,?\s+(?:and then|then|and)\s+|;\s*", text)
     )
@@ -258,6 +266,19 @@ def _target_resolution(target):
     target = re.sub(r"^(?:the|my) ", "", target)
     if not re.fullmatch(r"[\w][\w '’-]*", target):
         return None
+    explicit = re.fullmatch(
+        r"(engine|locomotive|train|tmcc(?: id)?) (?:tmcc(?: id)? |number )?(.+)", target
+    )
+    if explicit:
+        address = address_value(explicit.group(2))
+        if address is not None and 1 <= address <= 9999:
+            return {
+                "tmcc_id": address,
+                "query": None,
+                "scope": "train" if explicit.group(1) == "train" else "engine",
+            }
+        if is_number_phrase(explicit.group(2)):
+            raise AIError("Specify a complete engine/train TMCC ID between 1 and 9999.")
     words = set(re.findall(r"[^\W_]+", target))
     if words & {
         "and",

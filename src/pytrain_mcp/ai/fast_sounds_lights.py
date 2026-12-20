@@ -40,9 +40,9 @@ def sound_lighting_intent(text):
     """Return (tool, arguments, label, owner), or None for unsupported full text."""
     count = 1
     body = text
-    if match := re.fullmatch(r"(.+?) (once|twice|(?:[1-9]|1[0-9]|20) times)", body):
+    if match := re.fullmatch(r"(.+?) (at once|once|twice|(?:[1-9]|1[0-9]|20) times)", body):
         body, repeat = match.groups()
-        count = {"once": 1, "twice": 2}.get(repeat, 0) or int(repeat.split()[0])
+        count = {"at once": 1, "once": 1, "twice": 2}.get(repeat, 0) or int(repeat.split()[0])
     sound = re.fullmatch(r"(?:(?:blow|sound|honk|toot) )?(.+)", body)
     if sound:
         prop = target_property(sound.group(1), r"(?:(?:grade )?crossing )?(?:horn|whistle)")

@@ -137,9 +137,36 @@ def number_value(text):
     if words.count("thousand") == 1:
         pivot = words.index("thousand")
         first = under_hundred(words[:pivot])
-        rest = under_thousand(words[pivot + 1 :]) if words[pivot + 1 :] else 0
+        tail = words[pivot + 1 :]
+        if tail[:1] == ["and"]:
+            tail = tail[1:]
+            if not tail:
+                return None
+        rest = under_thousand(tail) if tail else 0
         return first * 1000 + rest if first and first < 10 and rest is not None else None
     return under_thousand(words)
+
+
+def address_value(text):
+    """Parse a complete cardinal or up to four individually spoken address digits."""
+    text = text.casefold().strip()
+    if text.startswith("-"):
+        return None
+    words = text.replace("-", " ").split()
+    digits = {word: value for word, value in _ONES.items() if value < 10}
+    if 1 <= len(words) <= 4 and all(word in digits for word in words):
+        return int("".join(str(digits[word]) for word in words))
+    value = number_value(text)
+    return value if value is not None and 0 <= value <= 9999 else None
+
+
+def is_number_phrase(text):
+    """Identify explicit numeric slots that must not fall back to road-name queries."""
+    words = text.casefold().replace("-", " ").split()
+    vocabulary = set(_ONES) | set(_TENS) | {"hundred", "thousand", "and", "minus"}
+    return bool(words) and all(
+        word in vocabulary or (word.isascii() and word.isdecimal()) for word in words
+    )
 
 
 def recognize_alexa(text):
@@ -177,8 +204,8 @@ def recognize_alexa(text):
                         slots["scope"] = scope
                         value = prefix[2]
                     value = value.removeprefix("number ")
-                number = number_value(value)
-                if number is None or not 0 <= number <= 9999:
+                number = address_value(value)
+                if number is None:
                     break
                 slots[key] = str(number)
         else:

@@ -2,6 +2,7 @@
 
 import re
 
+from .alexa_grammar import address_value
 from .models import AIError
 
 LAYOUT_TOOLS = {
@@ -41,19 +42,20 @@ def layout_intent(text, references):
     elif re.fullmatch(r"(?:fire|activate|set|run) (?:(?:the|that|last) )?route(?: again)?", text):
         tool, scope, label = "fire_route", "route", "Route activation"
     else:
+        channel_pattern = r"[12]|one|two"
         accessory = re.fullmatch(
-            r"(?:turn |set )?aux(?:iliary)?[ -]?([12]) (on|off)"
-            r"(?: (?:on |for )?(?:accessory|acc) #?([0-9]{1,2}))?",
+            rf"(?:turn |set )?aux(?:iliary)?[ -]?({channel_pattern}) (on|off)"
+            r"(?: (?:on |for )?(?:accessory|acc) #?(.+))?",
             text,
         )
         owner_first = re.fullmatch(
-            r"(?:accessory|acc) #?([0-9]{1,2}) (?:turn |set )?"
-            r"aux(?:iliary)?[ -]?([12]) (on|off)",
+            r"(?:accessory|acc) #?(.+?) (?:turn |set )?"
+            rf"aux(?:iliary)?[ -]?({channel_pattern}) (on|off)",
             text,
         )
         press = re.fullmatch(
-            r"(?:press|trigger) aux(?:iliary)?[ -]?([12])"
-            r"(?: on (?:accessory|acc) #?([0-9]{1,2}))?",
+            rf"(?:press|trigger) aux(?:iliary)?[ -]?({channel_pattern})"
+            r"(?: on (?:accessory|acc) #?(.+))?",
             text,
         )
         if accessory:
@@ -65,6 +67,11 @@ def layout_intent(text, references):
             state = None
         else:
             return None
+        if address is not None:
+            address = address_value(address)
+            if address is None or not 1 <= address <= 99:
+                raise AIError("Specify a complete accessory TMCC ID between 1 and 99.")
+        channel = str(address_value(channel))
         tool, scope = "control_accessory", "accessory"
         args["command"] = "aux" + channel + ("_" + state if state else "")
         label = "Accessory " + args["command"]

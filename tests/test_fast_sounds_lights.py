@@ -20,6 +20,8 @@ from pytrain_mcp.catalog import list_capabilities
         ("Blow the horn", "horn", 1),
         ("sound her whistle", "horn", 1),
         ("honk the horn once", "horn", 1),
+        ("Blow the whistle at once", "horn", 1),
+        ("sound the horn at once", "horn", 1),
         ("toot the whistle twice", "horn", 2),
         ("blow the horn 3 times", "horn", 3),
         ("whistle", "horn", 1),

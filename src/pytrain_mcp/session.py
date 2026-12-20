@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .ai import AIError, CommandContext, CommandInterpreter, InterpretationResult
+from .ai.alexa_grammar import address_value, is_number_phrase
 from .ai.fast_alexa import alexa_navigation
 from .ai.fast_layout import LAYOUT_TOOLS
 from .ai.models import UnresolvedSelection
@@ -78,9 +79,15 @@ def selection_request(command):
     if not match:
         return None
     target = re.sub(r"^(?:the|my)\s+", "", match.group(1), flags=re.IGNORECASE).strip()
-    exact = re.fullmatch(r"(engine|train)\s+(?:TMCC(?: ID)?\s+)?#?(\d+)", target, re.IGNORECASE)
+    exact = re.fullmatch(
+        r"(engine|train)\s+(?:(?:TMCC(?: ID)?|number)\s+)?#?(.+)", target, re.IGNORECASE
+    )
     if exact:
-        return {"scope": exact.group(1).casefold(), "tmcc_id": int(exact.group(2))}
+        address = address_value(exact.group(2))
+        if address is not None and 1 <= address <= 9999:
+            return {"scope": exact.group(1).casefold(), "tmcc_id": address}
+        if is_number_phrase(exact.group(2)):
+            raise ValueError("Specify a complete engine/train TMCC ID between 1 and 9999.")
     scope = "train" if target.casefold().startswith("train ") else "engine"
     if scope == "train":
         target = target[6:].strip()
@@ -408,28 +415,30 @@ class SessionController:
                 "roster",
                 f"Showing the {scope} roster for {query}. Choose a row to select an engine/train.",
             )
-        selection = selection_request(command)
-        if selection is not None:
-            try:
+        selection = None
+        try:
+            selection = selection_request(command)
+            if selection is not None:
                 context = await self.interpreter.resolve_selection(**selection)
                 await self._requested_selection(context)
-            except (AIError, ValueError) as exc:
-                self._selection_failed = True
-                if isinstance(exc, UnresolvedSelection) and self._request_roster_search is not None:
-                    try:
-                        await self._request_roster_search(exc.scope, exc.query)
-                    except Exception:
-                        log.warning("Could not open the host roster search.")
-                if self._request_selection is None:
-                    self._commit_selection(None, origin="command")
-                else:
-                    self.interpreter.clear_reference()
-                return SessionResponse(
-                    "error",
-                    str(exc) + " Selection did not change. Select an engine/train again "
-                    "before issuing controls.",
-                    True,
-                )
+        except (AIError, ValueError) as exc:
+            self._selection_failed = True
+            if isinstance(exc, UnresolvedSelection) and self._request_roster_search is not None:
+                try:
+                    await self._request_roster_search(exc.scope, exc.query)
+                except Exception:
+                    log.warning("Could not open the host roster search.")
+            if self._request_selection is None:
+                self._commit_selection(None, origin="command")
+            else:
+                self.interpreter.clear_reference()
+            return SessionResponse(
+                "error",
+                str(exc) + " Selection did not change. Select an engine/train again "
+                "before issuing controls.",
+                True,
+            )
+        if selection is not None:
             return SessionResponse("selection", f"Selected {context.scope} {context.tmcc_id}.")
         echo = echo_request(command)
         echo_slash = text.casefold().partition(" ")[0] in {"/echo", "/echooff", "/noecho"}

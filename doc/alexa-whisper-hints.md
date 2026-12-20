@@ -67,3 +67,44 @@ negations, silence and layout noise. Keep those recordings separate from prompt
 tuning. Passing this validation should precede any default pilot/Flatpak update.
 The existing intent, identity, authorization and backend control checks remain
 unchanged. This candidate changes neither the model weights nor audio upload policy.
+
+## Compact railway challenger
+
+[railway-vocabulary-compact-candidate.txt](examples/railway-vocabulary-compact-candidate.txt)
+is a second experimental hint for fresh validation, not a replacement default.
+On 60 previously observed recordings (56 speech and four silence/noise), a local
+small.en/Metal/beam-5 tuning replay matched 47/60 transcripts, compared with 43/60
+for the Alexa candidate. Six recordings improved and two regressed; all four
+silence/noise recordings stayed blank. Median transcription time was 0.115 seconds.
+Engine-88 and horn/whistle errors remained. These counts ignore case/punctuation
+and normalize equivalent number spellings; they are tuning results, not unseen
+accuracy or Steam Deck timings.
+
+Adding short lists of number words did not reliably fix the recorded number
+errors, and some hints caused new output on noise. Keep this challenger frozen
+for fresh microphone validation alongside the existing hint. Do not silently
+replace the deployed vocabulary file based on these reused recordings.
+
+### Command-correctness replay after parser improvements
+
+A separate inert replay applies one semantic scorer to the original and current
+parser: Legacy startup `auto` is equivalent to the expected delayed sequence,
+and an omitted horn blast count means one. Tool order, scope/ID, other arguments,
+submission status and refusal of negated controls still must match. With this
+scorer, all 30 clean expected phrases now pass, compared with 27/30 previously;
+the fixes cover digit-by-digit IDs, silent shutdown with a spoken cardinal, and
+spoken auxiliary channel/address forms. These are text-parser results.
+
+Using the unchanged recorded transcripts, the current parser correctly handles
+20/30 commands from the existing local Alexa hint, 20/30 from OpenAI transcripts,
+and 22/30 from the compact challenger. The previous parser scored 19/30, 20/30
+and 21/30 respectively under the same semantic scorer. No incorrect-target
+submissions were observed in these simulated fixtures. These counts are not
+transcript-exact scores, not new audio measurements and not evidence of physical
+execution. The 30/30 spoken-command goal is still unmet.
+
+Additional offline gain and silence-padding experiments did not improve total
+accuracy without regressions. Natural-sentence hints recovered one horn phrase
+but introduced other errors and output on noise. No audio-conditioning or hint
+default was changed based on these experiments. Fresh quiet microphone recordings
+and the Steam Deck replay remain the next validation steps.

@@ -419,3 +419,28 @@ The shared local parser also recognizes the supplied PyTrain Alexa sample
 utterances and slot synonyms. See [coverage and semantic differences](alexa-compatibility.md),
 including operations that are recognized but need additional backend support.
 This text grammar does not retrain the speech recognizer or change audio upload policy.
+
+## Spoken address numbers
+
+The local parser accepts complete cardinal numbers and individual digit words
+for explicitly scoped engine/train IDs: “engine eighty-eight,” “engine eight
+eight,” and “train one thousand and one.” Digit sequences contain at most four
+digits, including leading zeros. The valid engine/train ID range is 1–9999;
+switch, route and accessory commands retain their native address limits.
+
+“Select engine eight eight” selects exact engine 88 after resolving its existing
+state. “Shut down engine eighty-eight silently” requests immediate shutdown of
+that exact engine. “Turn aux one on accessory three” and mixed spoken/numeric
+auxiliary forms use the exact accessory ID. Bare numbers still use road-number
+lookup semantics. Invalid explicitly numeric IDs are rejected without falling
+back to another engine's road number. Letters such as “E” are never converted
+into a guessed digit. Negations, conditions, write permissions and existing
+control checks remain in force.
+
+Exhaustive parser tests cover cardinal forms and digit-by-digit forms for every
+ID from 1 through 9999. These tests verify interpretation of correctly transcribed
+text; they do not establish acoustic recognition accuracy or retrain Whisper.
+
+For horn/whistle requests, “at once” is also accepted as an immediate ordinary
+single blast, such as “Blow the whistle at once.” It does not enable held horn
+behavior or change the scheduling of repeated blasts.
