@@ -101,3 +101,9 @@ unsupported operations, timing, ambiguity, negatives, compounds and authorizatio
 The model-free grammar is packaged as wheel data; no Alexa service or SDK is
 required at runtime. Recognition accuracy still needs fresh audio tests on the
 Mac and Deck; no recordings are uploaded by this compatibility feature.
+
+## Whisper vocabulary experiment
+
+The Alexa terms can also help bias local speech recognition before interpretation.
+See [the measured candidate hint and validation plan](alexa-whisper-hints.md).
+The experimental hint is not enabled by default.
