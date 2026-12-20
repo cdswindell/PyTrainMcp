@@ -115,6 +115,7 @@ def create_attached_server(
     write: bool = False,
     startup_timeout: float = 30.0,
     read_timeout: float = 5.0,
+    command_echo_monitor: Any = None,
 ) -> MCPServer:
     """Build an embedded MCP server borrowing the host's existing PyTrain.
 
@@ -124,7 +125,11 @@ def create_attached_server(
     from .native import NativeBackend
 
     backend = NativeBackend.attach(
-        runtime, write=write, startup_timeout=startup_timeout, read_timeout=read_timeout
+        runtime,
+        write=write,
+        startup_timeout=startup_timeout,
+        read_timeout=read_timeout,
+        command_echo_monitor=command_echo_monitor,
     )
 
     @asynccontextmanager

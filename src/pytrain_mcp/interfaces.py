@@ -52,10 +52,13 @@ class RosterSearchHost(SelectionHost, Protocol):
 
 
 class VoiceEvent(TypedDict, total=False):
-    kind: Literal["state", "message", "transcript", "error", "approval"]
+    kind: Literal["state", "message", "transcript", "error", "approval", "command_status"]
     message: str
     ready: bool
     request_id: int
+    receipt_id: str
+    command_generation: int
+    initial: bool
     name: str
     arguments: dict[str, Any]
     recognition_seconds: float

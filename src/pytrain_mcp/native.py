@@ -155,6 +155,7 @@ class NativeBackend:
         runtime_factory: Callable[..., Any] | None = None,
         runtime: Any = None,
         scope_map: Mapping[Scope, Any] | None = None,
+        command_echo_monitor: Any = None,
     ) -> None:
         if sum((server is not None, discover, base is not None, runtime is not None)) != 1:
             raise ValueError("Select exactly one of server, discover, base or existing runtime.")
@@ -187,6 +188,7 @@ class NativeBackend:
         for option, enabled in (("-ser2", ser2), ("-echo", echo), ("-debug", debug)):
             if enabled:
                 args.append(option)
+        self._command_echo_monitor = command_echo_monitor
         self._owns_runtime = runtime is None
         self._write_enabled = write
         self._args = args
@@ -212,6 +214,7 @@ class NativeBackend:
         write: bool = False,
         startup_timeout: float = 30.0,
         read_timeout: float = 5.0,
+        command_echo_monitor: Any = None,
     ) -> NativeBackend:
         """Borrow the explicitly supplied, already constructed PyTrain runtime.
 
@@ -225,6 +228,7 @@ class NativeBackend:
             write=write,
             startup_timeout=startup_timeout,
             read_timeout=read_timeout,
+            command_echo_monitor=command_echo_monitor,
         )
 
     async def __aenter__(self) -> NativeBackend:
@@ -520,6 +524,7 @@ class NativeBackend:
         send_options = validate_timing(action, timing)
 
         def submit(runtime: Any) -> dict[str, Any]:
+            echo = None
             from .controls import build_request
 
             native_scope = self._scope(scope)
@@ -589,8 +594,51 @@ class NativeBackend:
                     )
                 else:
                     request = build_request(scope, tmcc_id, action, data, snapshot, mode=mode)
-                self._guard(runtime)
-                request.send(**send_options)
+                watch = None
+                echo = None
+                if self._command_echo_monitor is not None and action.startswith(
+                    ("startup_", "shutdown_")
+                ):
+                    echo = {
+                        "receipt_id": None,
+                        "status": "unavailable",
+                        "scope": scope,
+                        "tmcc_id": tmcc_id,
+                        "operation": action.split("_", 1)[0],
+                    }
+                    try:
+                        watch = self._command_echo_monitor.arm(
+                            request, scope=scope, tmcc_id=tmcc_id, action=action
+                        )
+                    except Exception:
+                        pass
+                try:
+                    self._guard(runtime)
+                    if watch is not None:
+                        try:
+                            watch.begin()
+                        except Exception:
+                            try:
+                                watch.cancel()
+                            except Exception:
+                                pass
+                            watch = None
+                    request.send(**send_options)
+                except BaseException:
+                    if watch is not None:
+                        try:
+                            watch.cancel()
+                        except Exception:
+                            pass
+                    raise
+                if watch is not None:
+                    try:
+                        echo = watch.snapshot()
+                    except Exception:
+                        try:
+                            watch.cancel()
+                        except Exception:
+                            pass
             return {
                 "scope": scope,
                 "tmcc_id": tmcc_id,
@@ -603,6 +651,7 @@ class NativeBackend:
                     else {}
                 ),
                 "status": "submitted",
+                **({"command_echo": echo} if echo is not None else {}),
                 "timing": send_options,
                 "note": "Queued through PyTrain; physical execution is not confirmed.",
             }

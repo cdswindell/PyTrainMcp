@@ -77,6 +77,7 @@ class LocalVoiceWorker:
         transcriber_factory: Callable[[], ManagedTranscriber] | None = None,
         session_factory=None,
         services_factory: Callable[[], AbstractAsyncContextManager[CommandServices]] | None = None,
+        command_echo_factory=None,
     ):
         self.config_path, self.runtime, self.monitor = config_path, runtime, monitor
         self.publish = publish
@@ -100,6 +101,91 @@ class LocalVoiceWorker:
         self._approval_id = 0
         self._thread = None
         self._unsubscribe = None
+        self._echo_display = None
+        if command_echo_factory is None:
+            from .command_echo import CommandEchoMonitor
+
+            command_echo_factory = CommandEchoMonitor
+        self._command_echo = command_echo_factory(on_confirmed=self._command_echo_confirmed)
+
+    @property
+    def command_generation(self):
+        """Let the UI reject command statuses queued before a new request or cancel."""
+        with self._lock:
+            return self._epoch
+
+    def _command_echo_confirmed(self, receipt_id):
+        if self._loop is not None:
+            try:
+                self._loop.call_soon_threadsafe(self._publish_command_confirmation, receipt_id)
+            except RuntimeError:
+                pass
+
+    def _publish_command_confirmation(self, receipt_id):
+        with self._lock:
+            display = self._echo_display
+            if (
+                self._closed
+                or display is None
+                or display[0] != self._epoch
+                or display[1] != receipt_id
+            ):
+                return
+            generation, _, message = display
+        self.emit(
+            "command_status",
+            receipt_id=receipt_id,
+            command_generation=generation,
+            initial=False,
+            message=message + ". Confirmed.",
+        )
+
+    def _present_lifecycle_receipt(self, response):
+        """Render a successful queue receipt, never a provider's physical-state claim."""
+        result = getattr(response, "result", None)
+        if getattr(result, "status", None) != "completed":
+            return False
+        writes = [event for event in result.executions if not event.invocation.read_only]
+        if len(writes) != 1:
+            return False
+        event = writes[0]
+        operation = {"shutdown_engine": "Shutdown", "start_engine": "Startup"}.get(
+            event.invocation.name
+        )
+        receipt = event.output
+        if (
+            operation is None
+            or not isinstance(receipt, dict)
+            or receipt.get("status") != "submitted"
+        ):
+            return False
+        scope, address = receipt.get("scope"), receipt.get("tmcc_id")
+        if scope not in ("engine", "train") or type(address) is not int:
+            return False
+        message = f"{operation} sent to {scope.title()} {address}"
+        echo = receipt.get("command_echo")
+        receipt_id = echo.get("receipt_id") if isinstance(echo, dict) else None
+        if not isinstance(receipt_id, str) or not receipt_id:
+            self.emit("message", message=message + "...")
+            return True
+        with self._lock:
+            if self._closed:
+                return True
+            generation = self._epoch
+            self._echo_display = (generation, receipt_id, message)
+        try:
+            confirmed = self._command_echo.status(receipt_id) == "confirmed"
+        except Exception:
+            confirmed = False
+            log.warning("Command echo status unavailable; keeping the sent receipt.")
+        self.emit(
+            "command_status",
+            receipt_id=receipt_id,
+            command_generation=generation,
+            initial=True,
+            message=message + (". Confirmed." if confirmed else "..."),
+        )
+        return True
 
     def emit(self, kind, **values):
         try:
@@ -141,7 +227,11 @@ class LocalVoiceWorker:
             async with self.services_factory() as services:
                 yield services
         else:
-            async with Client(create_attached_server(self.runtime, write=True)) as client:
+            async with Client(
+                create_attached_server(
+                    self.runtime, write=True, command_echo_monitor=self._command_echo
+                )
+            ) as client:
                 yield MCPServices(client)
 
     async def _serve(self):
@@ -242,6 +332,7 @@ class LocalVoiceWorker:
             if not self._ready or self._busy or self._closed:
                 return None
             self._epoch += 1
+            self._echo_display = None
             self._ticket = (self._epoch, self.monitor.current)
             self._busy = True
             self._submitted = False
@@ -299,7 +390,8 @@ class LocalVoiceWorker:
                 getattr(result, "local_control", False)
                 or getattr(response, "kind", None) in {"selection", "roster", "echo"}
             )
-            self.emit("message", message=response.text or (result.text if result else ""))
+            if not self._present_lifecycle_receipt(response):
+                self.emit("message", message=response.text or (result.text if result else ""))
         except asyncio.CancelledError:
             pass
         except Exception as exc:
@@ -345,6 +437,7 @@ class LocalVoiceWorker:
     def cancel(self):
         with self._lock:
             self._epoch += 1
+            self._echo_display = None
             if self._processing is None:
                 self._busy = False
 
@@ -367,6 +460,11 @@ class LocalVoiceWorker:
             self._closed = True
             self._ready = False
         self.cancel()
+        try:
+            if self._command_echo.close() is False:
+                log.warning("Command echo cleanup remains pending; retaining owner for retry.")
+        except Exception:
+            log.warning("Command echo cleanup failed; retaining owner for retry.")
         cancel_startup = getattr(getattr(self, "_transcriber", None), "cancel_startup", None)
         if cancel_startup is not None:
             try:
