@@ -57,10 +57,14 @@ def test_start_then_shut_her_down_revalidates_and_requires_new_approval():
         ("is_known", False),
     ],
 )
-def test_changed_identity_blocks_before_interpretation(field, value):
+def test_metadata_edits_keep_a_remembered_numeric_target(field, value):
     async def exercise():
         backend = DemoBackend()
-        provider = ScriptedProvider(*startup_turns())
+        provider = ScriptedProvider(
+            *startup_turns(),
+            ModelTurn(calls=(call("shutdown_engine", {"tmcc_id": 60}),)),
+            ModelTurn("Shutdown queued."),
+        )
         approval = AsyncMock(return_value=True)
         async with Client(create_server(backend, demo=True, write=True)) as client:
             interpreter = CommandInterpreter(
@@ -69,19 +73,21 @@ def test_changed_identity_blocks_before_interpretation(field, value):
             await interpreter.execute("Start engine 60")
             backend._rows["engine"][0][field] = value
             result = await interpreter.execute("Shut her down")
-            assert interpreter.last_control_target is None
-        assert result.status in ("blocked", "error")
-        assert len(provider.requests) == 1
-        approval.assert_awaited_once()
-        assert len(backend.events) == 1
+            assert interpreter.last_control_target == CommandContext("engine", 60)
+        assert result.status == "completed"
+        assert len(provider.requests) == 2
+        assert approval.await_count == 2
+        assert [event["tmcc_id"] for event in backend.events] == [60, 60]
 
     asyncio.run(exercise())
 
 
-def test_identity_change_while_approving_prevents_dispatch():
+def test_metadata_edit_while_approving_keeps_the_numeric_target():
     async def exercise():
         backend = DemoBackend()
-        provider = ScriptedProvider(ModelTurn(calls=(call("start_engine", {"tmcc_id": 60}),)))
+        provider = ScriptedProvider(
+            ModelTurn(calls=(call("start_engine", {"tmcc_id": 60}),)), ModelTurn("Startup queued.")
+        )
 
         async def approve(invocation):
             backend._rows["engine"][0]["road_name"] = "Replacement engine"
@@ -92,10 +98,9 @@ def test_identity_change_while_approving_prevents_dispatch():
                 client, provider, write=True, approve=approve, remember_control_target=True
             )
             result = await interpreter.execute("Start engine 60")
-            assert interpreter.last_control_target is None
-        assert result.status == "blocked"
-        assert "during approval" in result.text
-        assert not backend.events
+            assert interpreter.last_control_target == CommandContext("engine", 60)
+        assert result.status == "completed"
+        assert backend.events[-1]["tmcc_id"] == 60
 
     asyncio.run(exercise())
 
@@ -271,13 +276,15 @@ def test_failed_model_request_clears_target():
     asyncio.run(exercise())
 
 
-def test_train_membership_changes_invalidate_remembered_target():
+def test_train_membership_changes_keep_existing_numeric_target():
     async def exercise():
         backend = DemoBackend()
         backend._rows["train"][0]["consist_members"] = [{"tmcc_id": 60}]
         provider = ScriptedProvider(
             ModelTurn(calls=(call("start_engine", {"scope": "train", "tmcc_id": 1}),)),
             ModelTurn("Started."),
+            ModelTurn(calls=(call("shutdown_engine", {"scope": "train", "tmcc_id": 1}),)),
+            ModelTurn("Shutdown queued."),
         )
         async with Client(create_server(backend, demo=True, write=True)) as client:
             interpreter = CommandInterpreter(
@@ -291,9 +298,10 @@ def test_train_membership_changes_invalidate_remembered_target():
             assert interpreter.last_control_target == CommandContext("train", 1)
             backend._rows["train"][0]["consist_members"] = [{"tmcc_id": 737}]
             result = await interpreter.execute("Shut it down")
-            assert result.status == "blocked"
-            assert interpreter.last_control_target is None
-        assert len(backend.events) == 1
+            assert result.status == "completed"
+            assert interpreter.last_control_target == CommandContext("train", 1)
+        assert len(backend.events) == 2
+        assert all(event["scope"] == "train" and event["tmcc_id"] == 1 for event in backend.events)
 
     asyncio.run(exercise())
 
@@ -386,5 +394,35 @@ def test_pronoun_without_any_verified_target_is_blocked_locally():
         assert result.status == "blocked"
         approval.assert_not_called()
         assert not backend.events
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("scope,address", [("engine", 60), ("train", 1)])
+def test_exact_engine_train_state_exists_without_known_flag_or_name_evidence(scope, address):
+    async def exercise():
+        backend = DemoBackend()
+        row = next(r for r in backend._rows[scope] if r["tmcc_id"] == address)
+        row.update(is_known=False, road_name=None, road_number=None, bt_id=None)
+        provider = ScriptedProvider()
+        async with Client(create_server(backend, demo=True, write=True)) as client:
+            commands = CommandInterpreter(
+                client,
+                provider,
+                write=True,
+                fast_controls=True,
+                approve=AsyncMock(return_value=True),
+                remember_control_target=True,
+            )
+            context = CommandContext(scope, address)
+            result = await commands.execute("Start up", context=context)
+            assert result.status == "completed", result.text
+            assert not provider.requests
+            assert backend.events[-1]["scope"] == scope
+            assert backend.events[-1]["tmcc_id"] == address
+            backend._rows[scope].remove(row)
+            missing = await commands.execute("Shut down", context=context)
+            assert missing.status != "completed"
+            assert len(backend.events) == 1
 
     asyncio.run(exercise())

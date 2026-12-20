@@ -78,7 +78,7 @@ def test_missing_or_ambiguous_name_does_not_fall_back_or_write(phrase):
 
 
 @pytest.mark.parametrize("change", ["conflict", "unknown"])
-def test_conflicting_or_unknown_identity_cannot_be_used(change):
+def test_conflicting_name_is_refused_but_unknown_state_flag_does_not_hide_identity(change):
     backend = roster()
     if change == "conflict":
         backend._rows["engine"][1]["road_number"] = "9999"
@@ -96,8 +96,12 @@ def test_conflicting_or_unknown_identity_cannot_be_used(change):
             approve=approval,
         )
     )
-    assert result.status == "blocked" and not backend.events
-    approval.assert_not_called()
+    if change == "conflict":
+        assert result.status == "blocked" and not backend.events
+        approval.assert_not_called()
+    else:
+        assert result.status == "completed" and backend.events[-1]["tmcc_id"] == 88
+        approval.assert_awaited_once()
 
 
 def test_named_local_target_supersedes_old_selection_and_pronouns_follow_it():
@@ -151,7 +155,7 @@ def test_named_local_target_uses_session_startup_narrowing():
     asyncio.run(exercise())
 
 
-def test_name_identity_change_after_resolution_blocks_before_approval():
+def test_name_metadata_edit_after_resolution_keeps_the_resolved_address():
     backend = roster()
     actual_get = backend.get_component
 
@@ -171,9 +175,8 @@ def test_name_identity_change_after_resolution_blocks_before_approval():
             approve=approval,
         )
     )
-    assert result.status == "blocked" and not backend.events
-    assert "identity changed" in result.text
-    approval.assert_not_called()
+    assert result.status == "completed" and backend.events[-1]["tmcc_id"] == 88
+    approval.assert_awaited_once()
 
 
 def test_named_speed_increase_checks_resolved_engine_not_previous_selection(monkeypatch):

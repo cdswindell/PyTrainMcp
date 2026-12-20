@@ -122,8 +122,7 @@ A list or a query about several components does not choose one. Examples:
 
 Manual GUI selections also supply the scope and ID. The reference supplies only
 a target: each request must state a supported action, obtain current identity,
-pass schema/authorization checks, and recheck identity after approval. Missing,
-reassigned, failed, or uncertain targets require a new explicit choice. Nothing
+pass schema/authorization checks, and recheck identity after approval. Missing, failed, or uncertain targets require a new explicit choice. Nothing
 is automatically retried. `/clear` forgets these references; ordinary engine
 focus changes retain the independent per-scope layout references. Ambiguous
 phrases such as `do it again` do not repeat a previous action.
@@ -133,12 +132,38 @@ numeric commas and multi-line lists are preserved. The original Heard transcript
 remains visible. This handles `- Throw, switch, 12, through.` without converting
 misrecognized words into commands.
 
-## Ambiguous engine and train selection
+## Roster searches and engine/train selection
 
 An optional `request_roster_search(scope, query)` host callback opens a filtered
-roster when multiple engine/train candidates match. The response lists bounded
-candidate IDs, names and road numbers. It keeps the old target until the operator
+roster when multiple engine/train candidates match or a completed name lookup
+finds no match. For a no-match result, the recognized name is put in the search
+box unchanged so the operator can edit it; it is not guessed or corrected.
+Ambiguous responses list bounded candidate IDs, names and road numbers. It keeps the old target until the operator
 chooses a result; normal host selection notifications adopt that choice. A host
 without this optional capability still receives the candidate text. Resolving an
 engine is distinct from selecting it; model responses that claim an uncommitted
 selection are rejected rather than used as a new control target.
+
+A display-backed session also routes explicit browsing requests such as
+`Show my Pacific engines`, `List my Amtrak trains`, or `Find my GP35 locomotives`
+directly to that optional callback. It strips the browse verb, possessive and
+scope noun, so the search box receives `Pacific`, `Amtrak`, or `GP35` respectively.
+The response kind is `roster`. No resolver/model request or layout control is
+sent, and browsing does not change the selected target or clear a failed-selection
+block. The operator must choose a row to establish a new target. Hosts without
+roster search support keep the existing model-query behavior.
+
+Lookup transport errors, explicit-ID errors and refused display selections do not
+become no-match name searches. A failed search callback does not choose a fallback
+engine. Global stop controls and the existing selection/identity checks remain
+unchanged.
+
+For switches, routes, accessories, engines and trains, reported `is_known`
+describes operating state, not whether the exact state-store entry exists.
+Fresh scope/ID existence is the target check; an unknown operating state or a
+name/road-number edit does not invalidate that numeric target. Missing/deleted
+entries and mismatched scope/ID replies are rejected. Names must still resolve
+uniquely before selecting a numeric target. Startup-memory name/BT correlations
+still use fresh metadata rather than guessing identities. Native snapshots retain reported protocol metadata and configured limits even
+when operating state is unknown; unknown motion and operating values remain null. Unsupported protocols, command ranges, permissions,
+cancellation and delivery receipts retain their existing checks.

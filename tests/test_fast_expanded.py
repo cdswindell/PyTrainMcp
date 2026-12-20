@@ -256,7 +256,7 @@ def test_compound_budget_is_checked_before_first_write():
     assert result.status == "limit" and not backend.events
 
 
-def test_switch_identity_change_during_approval_blocks_submission():
+def test_switch_metadata_change_during_approval_preserves_the_explicit_address():
     backend = layout()
 
     async def approve(_):
@@ -273,11 +273,11 @@ def test_switch_identity_change_during_approval_blocks_submission():
             approve=approve,
         )
     )
-    assert result.status == "blocked" and not backend.events
-    assert "identity changed" in result.text
+    assert result.status == "completed"
+    assert result.executions[-1].invocation.arguments == {"tmcc_id": 1, "position": "out"}
 
 
-def test_engine_identity_change_between_compound_preflights_blocks_all_writes():
+def test_engine_metadata_change_between_compound_preflights_preserves_target_ids():
     backend = layout()
     original = backend.list_components
     calls = 0
@@ -301,7 +301,8 @@ def test_engine_identity_change_between_compound_preflights_blocks_all_writes():
             approve=AsyncMock(return_value=True),
         )
     )
-    assert result.status == "blocked" and not backend.events
+    assert result.status == "completed"
+    assert [e["tmcc_id"] for e in backend.events] == [88, 88]
 
 
 @pytest.mark.parametrize(

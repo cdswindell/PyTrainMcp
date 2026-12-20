@@ -8,17 +8,17 @@ using a literal key in the configured `.env` file and the existing availability 
 
 ## Private build
 
-Extract `PyCabMacVoicePilot-0.9.2.zip` in Downloads. Keep any older pilot folder
+Extract `PyCabMacVoicePilot-0.9.3.zip` in Downloads. Keep any older pilot folder
 until this one is tested; its `.env` and configuration are not copied into the ZIP. From Terminal:
 
 ```bash
-cd ~/Downloads/PyCabMacVoicePilot-0.9.2
+cd ~/Downloads/PyCabMacVoicePilot-0.9.3
 bash run-pycab-voice-pilot.sh
 ```
 
 Python 3.11 or newer is required. Set `PYCAB_PYTHON` to the intended interpreter
 if `python3` points elsewhere. The launcher creates its own `.venv`, installs the
-supplied PyCab/no-GPIO wheels and published `pytrain-mcp[openai,local-voice]==0.9.2`
+supplied PyCab/no-GPIO wheels and published `pytrain-mcp[openai,local-voice]==0.9.3`
 from PyPI. It verifies the installed MCP version before preparation and launch.
 An old bundled MCP wheel is never installed. It does not replace an existing
 PyCab installation. Close other
@@ -65,7 +65,7 @@ layout, use `PYCAB_VOICE_PREPARE_ONLY=1 bash run-pycab-voice-pilot.sh`.
 Close other PyCab windows, then run the launcher. If using cloud text fallback,
 pass the absolute path to your existing `.env` as the single argument; keep the key
 out of the command itself. Without that file, supported local commands still work.
-Expect `Using published pytrain-mcp 0.9.2` and `Using verified cached model.` if
+Expect `Using published pytrain-mcp 0.9.3` and `Using verified cached model.` if
 the model was already prepared. Allow the model preparation on a first install.
 
 1. Hold F8 or the on-screen microphone button and say "Select my Amtrak switcher."

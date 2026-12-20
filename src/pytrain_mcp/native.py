@@ -480,7 +480,6 @@ class NativeBackend:
             if (
                 snapshot is None
                 or snapshot["tmcc_id"] != tmcc_id
-                or snapshot.get("is_known") is False
                 or runtime.store.query(native_scope, tmcc_id) is not state
             ):
                 raise BackendError("Speed preview target is unavailable.")
@@ -767,9 +766,17 @@ class NativeBackend:
                 }
                 result.update(bluetooth_fields(**bt_fields, known=known))
                 for key in _MOTIVE_NUMBERS:
-                    result[key] = _number(raw.get(key), unknown_255=True) if known else None
+                    result[key] = (
+                        _number(raw.get(key), unknown_255=True)
+                        if known or key in {"max_speed", "speed_limit", "year"}
+                        else None
+                    )
                 for key in _MOTIVE_LABELS:
-                    result[key] = _text(raw.get(key)) if known else None
+                    result[key] = (
+                        _text(raw.get(key))
+                        if known or key in {"control", "sound_type", "engine_type", "engine_class"}
+                        else None
+                    )
                 record_no = _number(state.record_no)
                 result["record_no"] = (
                     record_no if record_no is not None and record_no < 65535 else None

@@ -297,7 +297,7 @@ class LocalVoiceWorker:
             timings["model_requests"] = getattr(result, "model_requests", 0)
             timings["local_control"] = bool(
                 getattr(result, "local_control", False)
-                or getattr(response, "kind", None) in {"selection", "echo"}
+                or getattr(response, "kind", None) in {"selection", "roster", "echo"}
             )
             self.emit("message", message=response.text or (result.text if result else ""))
         except asyncio.CancelledError:

@@ -16,7 +16,7 @@ from pytrain_mcp.ai.approval import ControlApprovalPolicy
 from pytrain_mcp.ai.models import ModelTurn, ToolInvocation
 from pytrain_mcp.demo import DemoBackend
 from pytrain_mcp.server import create_server
-from pytrain_mcp.session import SessionController, selection_request
+from pytrain_mcp.session import SessionController, roster_search_request, selection_request
 
 
 def make_interpreter(client, *, approve=None, write=True):
@@ -544,6 +544,138 @@ def test_bare_repeat_never_reuses_an_earlier_action(phrase):
             response = await session.submit(phrase)
             assert response.error and "Specify the action" in response.text
             assert backend.events == before
+            await session.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("scope", ["engine", "train"])
+def test_missing_named_selection_opens_editable_roster_but_blocks_old_target(scope):
+    async def exercise():
+        backend = DemoBackend()
+        host = AsyncMock(side_effect=lambda target: target)
+        search = AsyncMock()
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            session = SessionController(
+                make_interpreter(client, approve=AsyncMock(return_value=True)),
+                selection=CommandContext("engine", 60),
+                request_selection=host,
+                request_roster_search=search,
+            )
+            prefix = "train " if scope == "train" else ""
+            response = await session.submit("Select my " + prefix + "new Pacific GP35")
+            assert response.error and "No unique" in response.text
+            search.assert_awaited_once_with(scope, "new Pacific GP35")
+            host.assert_not_called()
+            assert session.state.selection == CommandContext("engine", 60)
+            blocked = await session.submit("Start up")
+            assert blocked.error and not backend.events
+            await session.select(CommandContext("engine", 737), origin="gui")
+            started = await session.submit("Start up")
+            assert not started.error
+            assert backend.events[-1]["tmcc_id"] == 737
+            await session.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "phrase,scope,query",
+    [
+        ("Show my Pacific engines", "engine", "Pacific"),
+        ("show all my Union Pacific engines", "engine", "Union Pacific"),
+        ("Please list the Amtrak trains", "train", "Amtrak"),
+        ("Find my GP35 locomotives", "engine", "GP35"),
+    ],
+)
+def test_browse_roster_uses_host_search_without_resolving_or_selecting(phrase, scope, query):
+    async def exercise():
+        backend = DemoBackend()
+        search = AsyncMock()
+        host = AsyncMock()
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            interpreter = make_interpreter(client, approve=AsyncMock(return_value=True))
+            session = SessionController(
+                interpreter,
+                selection=CommandContext("engine", 60),
+                request_selection=host,
+                request_roster_search=search,
+            )
+            response = await session.submit(phrase, navigation=False)
+            assert response.kind == "roster" and not response.error
+            search.assert_awaited_once_with(scope, query)
+            host.assert_not_called()
+            assert session.state.selection == CommandContext("engine", 60)
+            assert not interpreter.provider.requests and not backend.events
+            await session.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Do not show my Pacific engines",
+        "Show my Pacific engines then start all engines",
+        "Show my Pacific engines if the layout is stopped",
+        "Show my Pacific engines\nstop engines",
+    ],
+)
+def test_roster_browse_does_not_consume_a_negated_or_compound_prefix(phrase):
+    assert roster_search_request(phrase) is None
+
+
+def test_browse_without_a_host_retains_the_terminal_query_path():
+    async def exercise():
+        provider = ScriptedProvider(ModelTurn("Reported Pacific engines."))
+        async with Client(create_server(DemoBackend(), write=False)) as client:
+            session = SessionController(CommandInterpreter(client, provider, fast_controls=True))
+            response = await session.submit("Show my Pacific engines")
+            assert response.kind == "result" and response.result.model_requests == 1
+            assert provider.requests[0][1] == "Show my Pacific engines"
+            await session.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("failure", ["lookup", "display", "exact_id"])
+def test_transport_display_and_exact_id_errors_do_not_become_name_searches(failure):
+    async def exercise():
+        search = AsyncMock()
+        host = AsyncMock(side_effect=RuntimeError("Display unavailable"))
+        async with Client(create_server(DemoBackend(), write=True, demo=True)) as client:
+            interpreter = make_interpreter(client, approve=AsyncMock(return_value=True))
+            if failure == "lookup":
+                interpreter.resolve_selection = AsyncMock(side_effect=AIError("Lookup unavailable"))
+            session = SessionController(
+                interpreter,
+                selection=CommandContext("engine", 60),
+                request_selection=host,
+                request_roster_search=search,
+            )
+            phrase = "Select engine 9999" if failure == "exact_id" else "Select Demo Berkshire"
+            response = await session.submit(phrase)
+            assert response.error
+            search.assert_not_called()
+            await session.close()
+
+    asyncio.run(exercise())
+
+
+def test_roster_search_failure_keeps_controls_blocked_after_a_missing_selection():
+    async def exercise():
+        backend = DemoBackend()
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            session = SessionController(
+                make_interpreter(client, approve=AsyncMock(return_value=True)),
+                selection=CommandContext("engine", 60),
+                request_selection=AsyncMock(side_effect=lambda target: target),
+                request_roster_search=AsyncMock(side_effect=RuntimeError("Roster unavailable")),
+            )
+            assert (await session.submit("Select missing engine")).error
+            assert (await session.submit("Show my Pacific engines")).error
+            assert (await session.submit("Start up")).error
+            assert not backend.events and session.state.selection == CommandContext("engine", 60)
             await session.close()
 
     asyncio.run(exercise())

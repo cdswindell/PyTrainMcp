@@ -14,7 +14,7 @@ from typing import Literal
 from .ai import AIError, CommandContext, CommandInterpreter, InterpretationResult
 from .ai.fast_alexa import alexa_navigation
 from .ai.fast_layout import LAYOUT_TOOLS
-from .ai.models import AmbiguousSelection
+from .ai.models import UnresolvedSelection
 from .ai.tool_policy import GLOBAL_TOOLS
 
 log = logging.getLogger(__name__)
@@ -87,6 +87,23 @@ def selection_request(command):
     return {"query": target, "scope": scope}
 
 
+def roster_search_request(command):
+    """Browse named engine/train rows without changing the selected control target."""
+    match = re.fullmatch(
+        r"\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
+        r"(?:show|list|find)\s+(?:(?:all\s+)?(?:my|the)\s+|all\s+)?"
+        r"(.+?)\s+(engines|locomotives|trains)[.!?]*\s*",
+        command,
+        re.IGNORECASE,
+    )
+    if not match:
+        return None
+    query, noun = match.groups()
+    if re.search(r"\b(?:and|then|if|unless|except)\b|[;\r\n]", query, re.IGNORECASE):
+        return None
+    return {"scope": "train" if noun.casefold() == "trains" else "engine", "query": query.strip()}
+
+
 @dataclass(frozen=True)
 class SessionState:
     selection: CommandContext | None
@@ -106,7 +123,7 @@ class SessionState:
 
 @dataclass(frozen=True)
 class SessionResponse:
-    kind: Literal["result", "selection", "echo", "help", "quit", "error"]
+    kind: Literal["result", "selection", "roster", "echo", "help", "quit", "error"]
     text: str = ""
     error: bool = False
     result: InterpretationResult | None = None
@@ -377,6 +394,20 @@ class SessionController:
             return SessionResponse("quit")
         if navigation and text == "/help":
             return SessionResponse("help", SESSION_HELP)
+        browse = roster_search_request(command)
+        if browse is not None and self._request_roster_search is not None:
+            scope, query = browse["scope"], browse["query"]
+            try:
+                await self._request_roster_search(scope, query)
+            except Exception:
+                log.warning("Could not open the host roster search.")
+                return SessionResponse(
+                    "error", "Could not open the roster. Selection did not change.", True
+                )
+            return SessionResponse(
+                "roster",
+                f"Showing the {scope} roster for {query}. Choose a row to select an engine/train.",
+            )
         selection = selection_request(command)
         if selection is not None:
             try:
@@ -384,7 +415,7 @@ class SessionController:
                 await self._requested_selection(context)
             except (AIError, ValueError) as exc:
                 self._selection_failed = True
-                if isinstance(exc, AmbiguousSelection) and self._request_roster_search is not None:
+                if isinstance(exc, UnresolvedSelection) and self._request_roster_search is not None:
                     try:
                         await self._request_roster_search(exc.scope, exc.query)
                     except Exception:

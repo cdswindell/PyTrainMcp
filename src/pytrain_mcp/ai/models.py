@@ -8,17 +8,28 @@ class AIError(RuntimeError):
     """Safe error suitable for displaying to a user."""
 
 
-class AmbiguousSelection(AIError):
+class UnresolvedSelection(AIError):
+    """A completed name lookup needs an editable roster search, not a guessed target."""
+
+    def __init__(self, scope: str, query: str, message: str | None = None):
+        self.scope, self.query = scope, query
+        super().__init__(
+            message or "No unique engine/train matched; specify its full name or TMCC ID."
+        )
+
+
+class AmbiguousSelection(UnresolvedSelection):
     """Several verified candidates need an operator choice, not a guessed selection."""
 
     def __init__(self, scope: str, query: str, choices: tuple[str, ...]):
-        self.scope, self.query = scope, query
         super().__init__(
+            scope,
+            query,
             "Several "
             + scope
             + "s match: "
             + "; ".join(choices)
-            + ". Choose from the roster or specify a TMCC ID."
+            + ". Choose from the roster or specify a TMCC ID.",
         )
 
 

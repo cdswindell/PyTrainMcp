@@ -10,6 +10,8 @@ from .tool_policy import GLOBAL_TOOLS
 
 
 def layout_identity(data, scope, address):
+    # is_known describes operating state, not whether an exact roster entry exists.
+    # An existing exact-ID target can be set even when its previous state is unknown.
     row = data.get("component")
     if (
         type(address) is not int
@@ -18,10 +20,9 @@ def layout_identity(data, scope, address):
         or row.get("scope") != scope
         or type(row.get("tmcc_id")) is not int
         or row["tmcc_id"] != address
-        or row.get("is_known") is False
     ):
         raise AIError("The switch/route target is unavailable. Specify its exact ID again.")
-    return {key: row.get(key) for key in ("scope", "tmcc_id", "road_name", "road_number")}
+    return {key: row[key] for key in ("scope", "tmcc_id")}
 
 
 def plan_scope(plan):

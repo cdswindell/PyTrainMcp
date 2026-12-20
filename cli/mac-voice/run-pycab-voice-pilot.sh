@@ -32,7 +32,7 @@ fi
 # The GUI remains a private test wheel; MCP is the exact published release.
 cab_wheel="$(.venv/bin/python -c 'import json; print(json.load(open("pilot-build.json"))["pycab_wheel"])')"
 .venv/bin/python -m pip install --disable-pip-version-check --index-url https://pypi.org/simple \
-    -c pilot-constraints.txt "pytrain-mcp[openai,local-voice]==0.9.2" \
+    -c pilot-constraints.txt "pytrain-mcp[openai,local-voice]==0.9.3" \
     "${cab_wheel}[voice]" wheels/pytrain_ogr_nogpio-2.20.1-*.whl
 # Refresh private GUI builds even when a development version is reused.
 .venv/bin/python -m pip install --disable-pip-version-check --force-reinstall --no-deps \
@@ -43,9 +43,9 @@ from importlib.metadata import version
 
 from pytrain_mcp.version import get_version
 
-expected = "0.9.2"
+expected = "0.9.3"
 if version("pytrain-mcp") != expected or get_version() != expected:
-    raise SystemExit("Expected installed pytrain-mcp 0.9.2; refusing to start the pilot.")
+    raise SystemExit("Expected installed pytrain-mcp 0.9.3; refusing to start the pilot.")
 print("Using published pytrain-mcp " + expected)
 PYCODE
 prepare=(--root "$pilot_dir" --cache "${PYCAB_VOICE_CACHE:-$HOME/.cache/pytrain-voice}")

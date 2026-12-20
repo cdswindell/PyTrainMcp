@@ -471,3 +471,31 @@ def test_native_speed_preview_is_exact_and_read_only(monkeypatch, scope, native_
             await backend.aclose()
 
     asyncio.run(exercise())
+
+
+def test_partial_engine_state_retains_reported_protocol_limits_and_unknown_values():
+    state = State(
+        "ENGINE",
+        88,
+        raw={"control": "legacy", "speed": None, "labor": 12, "max_speed": 120, "speed_limit": 80},
+        known=False,
+    )
+    state.road_name = None
+    state.road_number = None
+    backend = make_backend(Runtime(states=[state]), server="localhost")
+
+    async def exercise():
+        await backend.start()
+        try:
+            row = await backend.get_component("engine", 88)
+            assert row["is_known"] is False and row["speed"] is None
+            assert row["control"] == "legacy" and row["labor"] is None
+            assert row["max_speed"] == 120 and row["speed_limit"] == 80
+            preview = await backend.preview_engine_speed("engine", 88, 50)
+            assert preview["requested_speed"] == 50 and preview["current_speed"] is None
+            with pytest.raises(BackendError, match="limit"):
+                await backend.preview_engine_speed("engine", 88, 90)
+        finally:
+            await backend.aclose()
+
+    asyncio.run(exercise())

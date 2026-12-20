@@ -75,7 +75,6 @@ def layout_intent(text, references):
             raise AIError(f"No verified {scope} is remembered. Specify its TMCC ID.")
         address = remembered["tmcc_id"]
         # A preceding clause can supply an ID; its identity is verified by preflight.
-        if "road_name" in remembered:
-            identity = remembered
+        identity = remembered
     args["tmcc_id"] = int(address)
     return tool, args, label, identity

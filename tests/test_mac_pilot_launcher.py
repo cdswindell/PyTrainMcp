@@ -17,7 +17,7 @@ def pilot(tmp_path):
         directory.mkdir(parents=True)
     source = Path(__file__).parents[1] / "cli/mac-voice/run-pycab-voice-pilot.sh"
     (root / source.name).write_bytes(source.read_bytes())
-    (root / "pilot-constraints.txt").write_text("pytrain-mcp==0.9.2\n")
+    (root / "pilot-constraints.txt").write_text("pytrain-mcp==0.9.3\n")
     files = {}
     for name in (
         "pycab_qt_nogpio-test.whl",
@@ -42,7 +42,7 @@ source = sys.stdin.read() if sys.argv[1:] in ([], ["-"]) else ""
 with open({str(log)!r}, "a") as stream:
     stream.write(json.dumps(dict(argv=sys.argv[1:], source=source)) + "\\n")
 if source:
-    release = os.environ.get("PILOT_TEST_VERSION", "0.9.2")
+    release = os.environ.get("PILOT_TEST_VERSION", "0.9.3")
     package = ModuleType("pytrain_mcp")
     module = ModuleType("pytrain_mcp.version")
     module.get_version = lambda: release
@@ -67,7 +67,7 @@ elif "-c" in sys.argv:
     return root
 
 
-def launch(pilot, *arguments, version="0.9.2", prepare_only=False):
+def launch(pilot, *arguments, version="0.9.3", prepare_only=False):
     return subprocess.run(
         ["bash", str(pilot / "run-pycab-voice-pilot.sh"), *map(str, arguments)],
         env=dict(
@@ -97,7 +97,7 @@ def test_mac_pilot_installs_published_mcp_and_keeps_gpu_configuration(pilot, tmp
     recorded = calls(pilot)
     installs = [item["argv"] for item in recorded if item["argv"][:3] == ["-m", "pip", "install"]]
     assert len(installs) == 2
-    assert "pytrain-mcp[openai,local-voice]==0.9.2" in installs[0]
+    assert "pytrain-mcp[openai,local-voice]==0.9.3" in installs[0]
     assert "https://pypi.org/simple" in installs[0]
     assert "wheels/pycab_qt_nogpio-test.whl[voice]" in installs[0]
     assert installs[1][-1] == "wheels/pycab_qt_nogpio-test.whl"
@@ -117,14 +117,14 @@ def test_mac_pilot_installs_published_mcp_and_keeps_gpu_configuration(pilot, tmp
         "-voice-config",
         str(pilot / "voice.json"),
     ]
-    assert "Using published pytrain-mcp 0.9.2" in result.stdout
+    assert "Using published pytrain-mcp 0.9.3" in result.stdout
     assert "not-a-real-key" not in result.stdout + result.stderr
 
 
 def test_mac_pilot_blocks_wrong_installed_version_before_preparation(pilot):
     result = launch(pilot, version="0.1.0")
     assert result.returncode != 0
-    assert "Expected installed pytrain-mcp 0.9.2" in result.stderr
+    assert "Expected installed pytrain-mcp 0.9.3" in result.stderr
     assert not any("pytrain_mcp.mac_voice" in item["argv"] for item in calls(pilot))
 
 

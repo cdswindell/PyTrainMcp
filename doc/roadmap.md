@@ -130,3 +130,19 @@ On macOS, microphone app identity/permissions must be handled behind the regular
 launch flow. Voice capture remains explicitly push-to-talk, with the existing
 selection, cancellation and control checks. Finish live Mac validation before
 integrating and testing the Steam Deck Flatpak; Android remains deferred.
+
+## Number recognition coverage
+
+Build a dedicated speech evaluation set for TMCC IDs from 1 through 9999 and
+individual digits 0 through 9. Cover whole-number and digit-by-digit forms,
+including “eighty-eight” and “eight eight,” hundreds and thousands, and road
+numbers with leading zeros. Keep spoken road numbers distinct from TMCC IDs;
+apply each scope's valid address range after recognition.
+
+Prioritize number errors observed in real use, then expand coverage across the
+range using multiple speakers and held-out recordings. Evaluate transcription,
+resolved scope/ID, incorrect-target submissions, rejection rate, and latency
+separately. Use these measurements to compare decoding guidance, candidate models,
+and eventual fine-tuning; adding vocabulary hints does not retrain model weights.
+Do not convert uncertain letter transcriptions into guessed numeric targets.
+Collect recordings or use them for training only with explicit user permission.

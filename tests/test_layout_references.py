@@ -90,27 +90,18 @@ def test_missing_layout_reference_never_guesses_a_target_or_requests_a_model(phr
     asyncio.run(exercise())
 
 
-@pytest.mark.parametrize("change", ["rename", "delete", "decline", "approval_identity_change"])
-def test_failed_or_changed_switch_reference_is_forgotten_without_submission(change):
+@pytest.mark.parametrize("change", ["delete", "decline"])
+def test_missing_or_declined_switch_reference_is_forgotten_without_submission(change):
     async def exercise():
         backend = layout()
         approve = AsyncMock(return_value=True)
         async with Client(create_server(backend, write=True, demo=True)) as client:
             commands = interpreter(client, approve=approve)
             assert (await commands.execute("throw switch 12 out")).status == "completed"
-            if change == "rename":
-                backend._rows["switch"][-1]["road_name"] = "Replacement turnout"
-            elif change == "delete":
+            if change == "delete":
                 backend._rows["switch"].pop()
-            elif change == "decline":
-                approve.return_value = False
             else:
-
-                async def replace_during_approval(_invocation):
-                    backend._rows["switch"][-1]["road_name"] = "Replacement turnout"
-                    return True
-
-                approve.side_effect = replace_during_approval
+                approve.return_value = False
             result = await commands.execute("throw thru")
             assert result.status != "completed"
             assert not any(e.status in {"submitted", "simulated"} for e in result.executions)
@@ -194,9 +185,114 @@ def test_gui_layout_selection_replaces_its_scope_without_guessing_an_engine():
             response = await session.submit("throw thru")
             assert not response.error
             assert controls(response.result)[0].arguments == {"tmcc_id": 12, "position": "thru"}
-            assert "road_name" in commands.layout_references["switch"]
+            assert commands.layout_references["switch"] == {"scope": "switch", "tmcc_id": 12}
             await session.select_layout("switch", None)
             assert not controls((await session.submit("throw out")).result)
             await session.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "scope,address,phrase",
+    [
+        ("switch", 12, "Throw switch 12 out"),
+        ("route", 2, "Activate route 2"),
+        ("accessory", 3, "Aux1 on accessory 3"),
+    ],
+)
+def test_layout_identity_does_not_require_a_known_operating_state(scope, address, phrase):
+    async def exercise():
+        backend = layout()
+        row = next(r for r in backend._rows[scope] if r["tmcc_id"] == address)
+        row["is_known"] = False
+        row["state"] = None
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            commands = interpreter(client)
+            result = await commands.execute(phrase)
+            assert result.status == "completed", result.text
+            assert result.model_requests == 0
+            assert len(controls(result)) == 1
+            assert controls(result)[0].arguments["tmcc_id"] == address
+            assert commands.layout_references[scope]["tmcc_id"] == address
+
+    asyncio.run(exercise())
+
+
+def test_native_switch_with_unknown_position_uses_exact_roster_identity(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from test_native import Runtime, State, make_backend
+
+    from pytrain_mcp.session import SessionController
+
+    state = State("SWITCH", 12, raw={"state": None}, known=False)
+    state.road_name = "Lower Passing East"
+    runtime = Runtime(states=[state])
+    backend = make_backend(runtime, server="localhost", write=True)
+    send = Mock()
+    builder = Mock(return_value=SimpleNamespace(send=send, data=0))
+    monkeypatch.setattr("pytrain_mcp.controls.build_request", builder)
+
+    async def exercise():
+        await backend.start()
+        try:
+            async with Client(create_server(backend, write=True)) as client:
+                commands = interpreter(client)
+                session = SessionController(commands)
+                result = (await session.submit("- Throw switch 12 out.")).result
+                assert result.status == "completed", result.text
+                send.assert_called_once_with()
+                assert builder.call_args.args[:3] == ("switch", 12, "out")
+                assert builder.call_args.args[4]["is_known"] is False
+                assert builder.call_args.args[4]["state"] is None
+                runtime.store.states.pop(("SWITCH", 12))
+                missing = (await session.submit("throw through")).result
+                assert missing.status != "completed" and not controls(missing)
+                assert not commands.layout_references
+                assert send.call_count == 1
+        finally:
+            await backend.aclose()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "scope,address,initial,followup",
+    [
+        ("switch", 12, "throw switch 12 out", "throw through"),
+        ("route", 2, "activate route 2", "run route again"),
+        ("accessory", 3, "aux1 on accessory 3", "aux2 off"),
+    ],
+)
+@pytest.mark.parametrize("when", ["before_followup", "during_approval"])
+def test_numbered_layout_metadata_changes_do_not_change_the_requested_address(
+    scope, address, initial, followup, when
+):
+    async def exercise():
+        backend = layout()
+        approve = AsyncMock(return_value=True)
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            commands = interpreter(client, approve=approve)
+            assert (await commands.execute(initial)).status == "completed"
+
+            def rename():
+                row = next(r for r in backend._rows[scope] if r["tmcc_id"] == address)
+                row.update(road_name="Edited component name", road_number="0012", is_known=False)
+
+            if when == "before_followup":
+                rename()
+            else:
+
+                async def rename_during_approval(_invocation):
+                    rename()
+                    return True
+
+                approve.side_effect = rename_during_approval
+            result = await commands.execute(followup)
+            assert result.status == "completed", result.text
+            assert len(controls(result)) == 1
+            assert controls(result)[0].arguments["tmcc_id"] == address
 
     asyncio.run(exercise())

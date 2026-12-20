@@ -175,7 +175,7 @@ def test_fast_reduction_skips_prompt_after_fresh_preview(monkeypatch):
     preview.assert_awaited_once()
 
 
-def test_fast_control_cannot_bypass_identity_change_during_approval():
+def test_fast_control_keeps_exact_id_after_name_edit_during_approval():
     backend = DemoBackend()
 
     async def approve(_):
@@ -193,8 +193,11 @@ def test_fast_control_cannot_bypass_identity_change_during_approval():
             context=CommandContext("engine", 60),
         )
     )
-    assert result.status == "blocked" and not backend.events
-    assert "identity changed" in result.text
+    assert result.status == "completed"
+    assert len(backend.events) == 1
+    assert backend.events[0]["scope"] == "engine"
+    assert backend.events[0]["tmcc_id"] == 60
+    assert backend.events[0]["action"] == "reset"
 
 
 def test_fast_control_uses_latest_verified_named_target_instead_of_old_selection():
