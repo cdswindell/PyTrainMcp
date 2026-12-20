@@ -117,6 +117,25 @@ def resolve_identity(
         }
     term = _text(query)
     matches = [row for row in scoped if term and _matches_query(row, term)]
+    if (
+        not matches
+        and len(term) > 3
+        and term.endswith("s")
+        and not term.endswith(("ss", "'s", "’s"))
+    ):
+        singular = term[:-1]
+        alternatives = [row for row in scoped if _matches_query(row, singular)]
+        if alternatives:
+            # The original plural did not resolve. Offer a roster search only,
+            # never auto-select or promote a remembered startup from this fallback.
+            return {
+                "status": "missing",
+                "selected": None,
+                "candidates": alternatives,
+                "identity_groups": [],
+                "matched_query": " ".join(query.split())[:-1],
+                "match_mode": "plural_roster_search",
+            }
     bt_ids = {bt for row in matches if (bt := normalize_bt_id(row.get("bt_id")))}
     candidates = [
         row for row in scoped if row in matches or (normalize_bt_id(row.get("bt_id")) in bt_ids)

@@ -487,3 +487,68 @@ The canonical GP35 spelling is also passed to the host roster filter so its
 search results match the resolved candidates. Other recognized search text stays
 unchanged. For example, two Union Pacific GP35 rows still require a roster choice. These
 changes interpret accurately recognized text; they do not retrain speech models.
+
+
+### Counted bell requests
+
+“Ring the bell three times,” “ring her bell 3 times,” and named requests such as
+“ring Biden's bell twice” use the local path. Counts from 1 through 20 are supported
+as digits or spoken cardinal numbers; negation, conditions, missing targets and
+ambiguous names retain the existing checks. No additional confirmation is needed.
+
+For Legacy engines/trains, each ring is a separate `BELL_ONE_SHOT_DING` command,
+spaced 1.2 seconds apart by default. The tool accepts `rings=N` and an optional
+`interval_seconds` between 1 and 5 seconds. The native ding value remains a
+separate parameter; it is not the ring count. Low-level `timing.repeat` retransmits
+packets together and must not be used to request distinct audible dings.
+
+TMCC/CAB-1 has no single-ding or explicit bell-on/off command. As the approved
+fallback, a ding request queues `RING_BELL` twice, three seconds apart, assuming
+the bell starts off. This requests a three-second bell period rather than an exact
+number of dings. If the bell is already ringing, it will instead pause and restart.
+The result reports this assumption. Toggle scheduling permits delay only; packet
+repeats, duration and interval timing are rejected. The fallback rejects custom
+ding values/timing, and does not change the separate Legacy on/off controls.
+
+Schedules are queued through PyTrain; physical sound is not confirmed. A partial
+submission failure remains uncertain and is never retried automatically.
+
+
+### Plural roster requests and fresh explicit targets
+
+In a host with a roster interface, “show my GP35s” opens the engine roster with
+`GP35` in its search box. “Select my GP35s” uses the same singular model query;
+multiple matching engines still require the user to choose a row. Browsing does
+not change the active target or send a control. Without a host roster interface,
+the standalone console retains its normal provider query behavior.
+
+For descriptive selections such as “Select my Pacifics,” the resolver first tries
+the literal name. If it finds no match but removing the terminal `s` produces
+roster matches, it offers `Pacific` as the host search filter. This is a search
+suggestion only, even if just one engine matches; it cannot select an engine or
+promote a remembered startup automatically. Existing literal names such as
+“US Marines” and “Texas” retain their spelling and matches.
+
+An unresolved selection continues to block bare controls such as “Start up” or
+“shut her down.” A new complete control with an explicit name or ID, such as
+“Shut down my Amtrak switcher,” can recover by resolving that fresh target and
+confirming the displayed selection through the host before submitting a control.
+Missing, ambiguous or rejected display targets leave the guard in place. This
+local recovery never substitutes the previously selected engine or a model guess.
+
+
+### Coupler clarification
+
+“Open the coupler on engine 737” asks locally which coupler to open. The next
+“Front,” “Rear,” or “Back” completes that specific request; Back means Rear.
+The pending context contains only the explicitly supplied target and expires
+after 60 seconds or the next utterance. No control is submitted while asking.
+Completion re-resolves the target, uses the normal protocol/state/write checks,
+and confirms the host display before control when the host follows targets.
+The previously selected engine is not substituted.
+
+Cancel, clear, selection changes, closing the session, or an unrelated utterance
+forget the pending request. A side-only reply without a current request asks for
+a complete coupler command locally; it never asks the model to reconstruct an old
+action. Negated, conditional, compound and multiline incomplete requests cannot
+create a pending action or submit an otherwise valid prefix.

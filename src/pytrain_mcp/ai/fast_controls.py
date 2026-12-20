@@ -413,6 +413,11 @@ class LocalControlSession:
                 "Physical execution is not confirmed."
             )
         target = f"{self.args['scope']} {self.args['tmcc_id']}"
+        label = (
+            "Bell for 3 seconds (assuming initially off)"
+            if outputs[0].output.get("tmcc_fallback") is True
+            else self.label
+        )
         if outputs[0].output["status"] == "simulated":
-            return ModelTurn(f"{self.label} simulated for {target}. No physical command was sent.")
-        return ModelTurn(f"{self.label} queued for {target}. Physical execution is not confirmed.")
+            return ModelTurn(f"{label} simulated for {target}. No physical command was sent.")
+        return ModelTurn(f"{label} queued for {target}. Physical execution is not confirmed.")

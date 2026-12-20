@@ -14,10 +14,12 @@ from typing import Literal
 from .ai import AIError, CommandContext, CommandInterpreter, InterpretationResult
 from .ai.alexa_grammar import address_value, is_number_phrase
 from .ai.fast_alexa import alexa_navigation
+from .ai.fast_controls import local_control
 from .ai.fast_layout import LAYOUT_TOOLS
 from .ai.models import UnresolvedSelection
 from .ai.tool_policy import GLOBAL_TOOLS
-from .model_names import canonical_model_names
+from .coupler_context import coupler_side, pending_coupler
+from .model_names import canonical_model_query
 
 log = logging.getLogger(__name__)
 
@@ -92,7 +94,7 @@ def selection_request(command):
     scope = "train" if target.casefold().startswith("train ") else "engine"
     if scope == "train":
         target = target[6:].strip()
-    return {"query": canonical_model_names(target), "scope": scope}
+    return {"query": canonical_model_query(target), "scope": scope}
 
 
 def roster_search_request(command):
@@ -104,14 +106,30 @@ def roster_search_request(command):
         command,
         re.IGNORECASE,
     )
-    if not match:
-        return None
-    query, noun = match.groups()
-    if re.search(r"\b(?:and|then|if|unless|except)\b|[;\r\n]", query, re.IGNORECASE):
+    if match:
+        query, noun = match.groups()
+    else:
+        shorthand = re.fullmatch(
+            r"\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
+            r"(?:show|list|find)\s+(?:(?:all\s+)?(?:my|the)\s+|all\s+)?"
+            r"(.+?)[.!?]*\s*",
+            command,
+            re.IGNORECASE,
+        )
+        if shorthand is None:
+            return None
+        query = canonical_model_query(shorthand.group(1))
+        # A model at the end makes this an engine-roster browse, not arbitrary show text.
+        if re.fullmatch(r"(?:[\w '’.-]+ )?gp[0-9]{1,4}", query, re.IGNORECASE) is None:
+            return None
+        noun = "engines"
+    if re.search(
+        r"\b(?:and|then|if|unless|except|not|never|but|or)\b|[;\r\n]", query, re.IGNORECASE
+    ):
         return None
     return {
         "scope": "train" if noun.casefold() == "trains" else "engine",
-        "query": canonical_model_names(query.strip()),
+        "query": canonical_model_query(query.strip()),
     }
 
 
@@ -181,6 +199,7 @@ class SessionController:
         self.interpreter = interpreter
         self._selection = selection
         self._selection_failed = False
+        self._pending_coupler = None
         self.demo, self._echo = demo, echo
         self._set_echo = set_echo
         self._request_selection = request_selection
@@ -222,6 +241,7 @@ class SessionController:
                 log.warning("Session event observer failed (%s).", type(exc).__name__)
 
     def _commit_selection(self, context, *, clear_all=False, origin="application"):
+        self._pending_coupler = None
         self._generation += 1
         self._selection = context
         if context is not None:
@@ -274,6 +294,7 @@ class SessionController:
 
     async def cancel(self):
         """Invalidate queued work and cooperatively cancel the active request."""
+        self._pending_coupler = None
         self._changes += 1
         self._generation += 1
         try:
@@ -392,6 +413,24 @@ class SessionController:
                 "",
                 text,
             )
+        pending = self._pending_coupler
+        self._pending_coupler = None
+        completed = pending.complete(text) if pending is not None else None
+        if completed is not None:
+            text = completed
+        elif coupler_side(text) is not None:
+            return SessionResponse(
+                "error", "No active coupler clarification. Repeat the full coupler request.", True
+            )
+        try:
+            request = pending_coupler(text)
+        except (AIError, ValueError) as exc:
+            return SessionResponse("error", str(exc), True)
+        if request is not None:
+            self._pending_coupler = request
+            return SessionResponse(
+                "help", f"Which coupler on {request.owner}: front or rear (back)?"
+            )
         command = text
         alexa = alexa_navigation(text)
         if alexa is not None:
@@ -494,6 +533,35 @@ class SessionController:
                 "Specify the action to perform; a previous command is not repeated.",
                 True,
             )
+        if self._selection_failed and self.interpreter.write:
+            try:
+                bare_lifecycle = re.fullmatch(
+                    r"(?:please )?(?:start(?:[ -]up)?|startup|fire up|shut down|shutdown)[.!?]*",
+                    command.casefold(),
+                )
+                plan = None if bare_lifecycle else local_control(command, None)
+            except (AIError, ValueError):
+                # Incomplete/pronoun requests retain the ordinary blocked-result flow.
+                plan = None
+            try:
+                first = getattr(plan, "plans", [plan])[0] if plan is not None else None
+                resolution = getattr(first, "resolution", None)
+                if resolution is not None and resolution.get("scope") in ("engine", "train"):
+                    context = await self.interpreter.resolve_selection(**resolution)
+                    await self._requested_selection(context)
+            except (AIError, ValueError) as exc:
+                self._selection_failed = True
+                self.interpreter.clear_reference()
+                if isinstance(exc, UnresolvedSelection) and self._request_roster_search is not None:
+                    try:
+                        await self._request_roster_search(exc.scope, exc.query)
+                    except Exception:
+                        log.warning("Could not open the host roster search.")
+                return SessionResponse(
+                    "error",
+                    str(exc) + " Select an engine/train successfully before issuing controls.",
+                    True,
+                )
         started = time.perf_counter()
         try:
             result = await self.interpreter.execute(command, context=self._selection)

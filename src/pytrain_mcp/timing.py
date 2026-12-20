@@ -21,6 +21,12 @@ def validate_timing(action: str, timing: dict[str, Any] | None) -> dict[str, Any
     except ValidationError:
         raise BackendError("Invalid command timing.") from None
     result = value.model_dump(exclude_none=True, exclude_defaults=True)
+    if action == "bell_toggle" and (
+        value.repeat != 1 or value.duration != 0 or value.interval is not None
+    ):
+        raise BackendError(
+            "Bell toggle timing supports delay only, not packet repeats or duration."
+        )
     from .catalog import list_capabilities
 
     allowed = {entry["command"] for entry in list_capabilities()["commands"] if entry.get("timing")}

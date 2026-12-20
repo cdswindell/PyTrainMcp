@@ -128,8 +128,11 @@ background automation or perform unrelated additional actions. Do not retry a
 write whose delivery is uncertain. Use fixed supported commands, not arbitrary
 CLI strings. For distinct horn/whistle blasts use blow_engine_horn(blasts=N);
 timing.repeat retransmits packets without a quiet gap and is not a blast count.
-For other repeated sounds use a supported timing repeat rather than
-duplicate function calls. Do not assume physical execution following submission.
+For distinct bell dings use set_engine_bell(state="ding", rings=N), never
+value=N or timing.repeat. Legacy uses separate one-shot dings; TMCC/CAB-1 uses
+a three-second toggle pair assuming the bell starts off, not an exact ding count.
+Use the tool's count parameter rather than duplicate function calls.
+Do not assume physical execution following submission.
 A tool result saying submitted means queued, not confirmed. A simulated result
 is not a physical event. Report unavailable/unknown state honestly and ask
 for clarification when necessary. Keep responses concise and grounded in results.
@@ -477,6 +480,12 @@ class CommandInterpreter:
                 if result.is_error or not isinstance(result.structured_content, dict):
                     raise AIError("Could not resolve selection.")
                 data = self._narrow_started_query(invocation, result.structured_content)
+                matched_query = data.get("matched_query")
+                filter_query = (
+                    matched_query
+                    if isinstance(matched_query, str) and matched_query.strip()
+                    else query
+                )
                 row = data.get("selected")
                 if not isinstance(row, dict):
                     choices = []
@@ -489,10 +498,10 @@ class CommandInterpreter:
                         name = " ".join(str(candidate.get("road_name") or "Unnamed").split())[:80]
                         number = " ".join(str(candidate.get("road_number") or "").split())[:20]
                         choices.append(f"{address}: {name}" + (f" #{number}" if number else ""))
-                    if len(choices) > 1 and isinstance(query, str):
-                        raise AmbiguousSelection(scope, query, tuple(choices))
-                    if isinstance(query, str) and query.strip():
-                        raise UnresolvedSelection(scope, query)
+                    if len(choices) > 1 and isinstance(filter_query, str):
+                        raise AmbiguousSelection(scope, filter_query, tuple(choices))
+                    if isinstance(filter_query, str) and filter_query.strip():
+                        raise UnresolvedSelection(scope, filter_query)
                     raise AIError(
                         "No unique engine/train matched; specify its full name or TMCC ID."
                     )

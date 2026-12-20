@@ -73,7 +73,7 @@ def test_selected_commands_use_zero_model_requests_and_fresh_identity(phrase, ac
         "don't reset",
         "reset in 10 seconds",
         "reset twice",
-        "ring the bell twice",
+        "ring the bell twice if it is stopped",
         "set her to -5",
         "set speed to 10 mph",
         "if it stops, reset",

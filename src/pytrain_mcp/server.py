@@ -444,15 +444,64 @@ def create_server(
             value: Annotated[int, Field(strict=True, ge=0, le=5)] | None = None,
             timing: CommandTiming | None = None,
             scope: Literal["engine", "train"] = "engine",
+            rings: Annotated[int, Field(strict=True, ge=1, le=20)] = 1,
+            interval_seconds: Annotated[FiniteFloat, Field(strict=True, ge=1, le=5)] = 1.2,
         ) -> dict[str, Any]:
             """Control bell: toggle/on/off, ding (value0–3/default3), slider (2–5/default2), cycle.
 
-            TMCC/CAB-1 supports toggle only. Other variants require Legacy.
-            Ding/slider accept repeat, delay/duration seconds, interval milliseconds.
-            Cycle uses fixed upstream tone timing and rejects custom timing.
+            For distinct Legacy dings use state=ding and rings=N (1–20), never
+            value=N or timing.repeat. Multiple dings queue separate one-shot commands,
+            1.2 seconds apart by default, and reject custom timing.
+            TMCC/CAB-1 ding requests use two toggles three seconds apart, assuming
+            the bell starts off. This is a three-second bell period, not an exact
+            ding count; if already on it will pause and restart instead. Explicit
+            value/custom timing/interval are unsupported for that fallback.
+            TMCC/CAB-1 otherwise supports toggle only. Other states require Legacy.
+            Legacy ding/slider accept low-level timing; cycle rejects custom timing.
             """
+            if rings > 1 and (state != "ding" or timing is not None):
+                raise ToolError("Multiple bell rings require state ding and no custom timing.")
             data = value if value is not None else {"ding": 3, "slider": 2}.get(state, 0)
-            return await submit(scope, tmcc_id, "bell_" + state, data, timing=timing)
+            tmcc_fallback = False
+            if state == "ding":
+                try:
+                    snapshot = await backend.get_component(scope, tmcc_id)
+                except BackendError:
+                    raise ToolError(
+                        "Bell target state is unavailable; no command was sent."
+                    ) from None
+                tmcc_fallback = snapshot.get("control") in ("tmcc", "cab-1")
+            if tmcc_fallback:
+                if timing is not None or value is not None or interval_seconds != 1.2:
+                    raise ToolError("TMCC bell fallback requires default value and timing.")
+                action, data, offsets = "bell_toggle", 0, [0.0, 3.0]
+            elif rings == 1:
+                return await submit(scope, tmcc_id, "bell_" + state, data, timing=timing)
+            else:
+                action = "bell_ding"
+                offsets = [round(index * interval_seconds, 6) for index in range(rings)]
+            receipt = None
+            schedule = []
+            for offset in offsets:
+                receipt = await submit(
+                    scope, tmcc_id, action, data, timing=CommandTiming(delay=offset)
+                )
+                if receipt.get("status") not in ("submitted", "simulated"):
+                    raise ToolError("Bell delivery is uncertain; do not retry automatically.")
+                schedule.append({"delay": offset})
+            return {
+                **receipt,
+                "requested_rings": rings,
+                "schedule": schedule,
+                "tmcc_fallback": tmcc_fallback,
+                "note": (
+                    "Two bell toggles queued three seconds apart, assuming the bell starts off; "
+                    "an already ringing bell will pause and restart. Exact ding count and "
+                    "physical execution are not confirmed."
+                    if tmcc_fallback
+                    else "Separate single-ding commands queued; audible execution is not confirmed."
+                ),
+            }
 
         @control
         async def blow_engine_horn(

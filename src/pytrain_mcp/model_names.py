@@ -45,3 +45,9 @@ def canonical_model_names(text):
         return match[0][:2] + str(value)
 
     return _PATTERN.sub(replace, text)
+
+
+def canonical_model_query(text):
+    """Remove a model's numeric plural only from a user roster query."""
+    singular = re.sub(r"\b(gp[ -]?[0-9]{1,4})s\b", r"\1", text, flags=re.IGNORECASE)
+    return canonical_model_names(singular)

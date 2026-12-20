@@ -23,7 +23,8 @@ def _add(action, member, family, *, protocols=_ALL, minimum=0, maximum=0, sequen
         "parameter": {"type": "integer", "minimum": minimum, "maximum": maximum},
         "source": "protocol/sequence" if sequence else "cli/engine.py",
         "coverage": "implemented",
-        "timing": action in ("horn", "horn_two", "quilling", "bell_ding", "bell_slider"),
+        "timing": action
+        in ("horn", "horn_two", "quilling", "bell_toggle", "bell_ding", "bell_slider"),
     }
 
 

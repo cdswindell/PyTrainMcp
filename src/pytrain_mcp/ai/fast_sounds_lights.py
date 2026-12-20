@@ -3,6 +3,7 @@
 import re
 
 from ..catalog import list_capabilities
+from .alexa_grammar import number_value
 
 _LIGHTS = {
     "cab": "cab",
@@ -40,9 +41,22 @@ def sound_lighting_intent(text):
     """Return (tool, arguments, label, owner), or None for unsupported full text."""
     count = 1
     body = text
-    if match := re.fullmatch(r"(.+?) (at once|once|twice|(?:[1-9]|1[0-9]|20) times)", body):
+    counted = False
+    if match := re.fullmatch(r"(.+?) (at once|once|twice|[a-z0-9-]+ times?)", body):
         body, repeat = match.groups()
-        count = {"at once": 1, "once": 1, "twice": 2}.get(repeat, 0) or int(repeat.split()[0])
+        count = {"at once": 1, "once": 1, "twice": 2}.get(repeat)
+        if count is None:
+            count = number_value(re.sub(r" times?$", "", repeat))
+        if count is None or not 1 <= count <= 20:
+            return None
+        counted = True
+    if counted and (bell := re.fullmatch(r"(?:ring|ding|sound) (.+)", body)):
+        if prop := target_property(bell.group(1), r"bell"):
+            _, owner = prop
+            args = {"state": "ding"}
+            if count != 1:
+                args["rings"] = count
+            return "set_engine_bell", args, f"Bell ({count} dings)", owner
     sound = re.fullmatch(r"(?:(?:blow|sound|honk|toot) )?(.+)", body)
     if sound:
         prop = target_property(sound.group(1), r"(?:(?:grade )?crossing )?(?:horn|whistle)")

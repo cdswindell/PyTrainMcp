@@ -53,9 +53,14 @@ class PreparedControls:
                 raise AIError("The local controls did not return recognized receipts.")
             simulated = all(item.output["status"] == "simulated" for item in outputs)
             labels = []
-            for plan in self.plans:
+            for plan, item in zip(self.plans, outputs, strict=True):
                 scope = plan_scope(plan)
-                labels.append(f"{plan.label} for {scope} {plan.args['tmcc_id']}")
+                label = (
+                    "Bell for 3 seconds (assuming initially off)"
+                    if item.output.get("tmcc_fallback") is True
+                    else plan.label
+                )
+                labels.append(f"{label} for {scope} {plan.args['tmcc_id']}")
             ending = (
                 "simulated. No physical command was sent."
                 if simulated
