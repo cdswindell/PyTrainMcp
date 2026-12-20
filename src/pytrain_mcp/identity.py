@@ -7,6 +7,8 @@ Correlation is evidence, not a guarantee that identifiers are globally unique.
 import re
 from typing import Any
 
+from .model_names import canonical_model_names
+
 _MISSING = object()
 
 
@@ -49,7 +51,15 @@ def _text(value: Any, *, number: bool = False) -> str:
 
 
 def _matches_query(row: dict[str, Any], term: str) -> bool:
-    identity = [_text(row.get(field)) for field in ("road_name", "road_number")]
+    road_number = _text(row.get("road_number"))
+    if term in road_number:
+        return True
+    term = canonical_model_names(term)
+    road_name = canonical_model_names(_text(row.get("road_name")))
+    models = set(re.findall(r"\bgp[0-9]+\b", term))
+    if models and not models <= set(re.findall(r"\bgp[0-9]+\b", road_name)):
+        return False
+    identity = [road_name, road_number]
     if any(term in value for value in identity):
         return True
     # Combine exact words from a name/number and reported equipment metadata.

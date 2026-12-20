@@ -3,7 +3,7 @@
 import json
 import re
 
-from .alexa_grammar import address_value, is_number_phrase, recognize_alexa
+from .alexa_grammar import address_value, is_number_phrase, number_value, recognize_alexa
 from .fast_alexa import alexa_control
 from .fast_auxiliary import auxiliary_intent
 from .fast_driving import driving_intent
@@ -170,6 +170,15 @@ def _single_control(command: str, context: CommandContext | None, layout_referen
     elif match := re.fullmatch(r"(reset|stop) (.+)", text):
         verb, target = match.groups()
         tool, label = ("reset_engine", "Reset") if verb == "reset" else ("stop_engine", "Stop")
+    elif match := re.fullmatch(r"set (.+?) to speed (.+?)(?: steps)?", text):
+        target, spoken_speed = match.groups()
+        speed = number_value(spoken_speed)
+        if speed is None:
+            return None
+        if not 0 <= speed <= 199:
+            raise AIError("Specify speed steps between 0 and 199.")
+        tool, label = "set_engine_speed", "Speed " + str(speed)
+        args["speed"] = speed
     elif match := re.fullmatch(rf"set (.+?) to ({_SPEED})(?: speed| steps)?", text):
         target, speed = match.groups()
         tool = "set_engine_speed" if speed.isascii() and speed.isdecimal() else "set_railroad_speed"

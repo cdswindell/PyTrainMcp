@@ -469,3 +469,21 @@ into an address. Bare road-number query behavior is unchanged.
 The equivalent verb spelling “start-up” is accepted. A single leading speech
 list marker may be followed immediately by a command, such as “-Start-up engine
 9,999.” Numeric minus signs, double dashes and multi-line lists remain unchanged.
+
+
+### Faithful speed wording and GP model names
+
+The local control path accepts “Set engine eighty-eight to speed ten,” including
+cardinal speed values and explicit engine/train targets. Speed remains a number
+of steps, with the existing protocol limits, state checks, write permissions and
+approval policy applied. The selected engine is never substituted for the explicit
+ID. Negative, conditional and incomplete phrases are not treated as valid prefixes.
+
+Roster name lookup treats “GP thirty-five,” “GP thirty five” and “GP 35” as
+faithful forms of “GP35.” This only normalizes the literal GP model-name spelling;
+it does not infer a TMCC ID from the model number, change stored names/road numbers,
+repair E/EE into numeric targets, or select between multiple matching engines.
+The canonical GP35 spelling is also passed to the host roster filter so its
+search results match the resolved candidates. Other recognized search text stays
+unchanged. For example, two Union Pacific GP35 rows still require a roster choice. These
+changes interpret accurately recognized text; they do not retrain speech models.

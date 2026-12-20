@@ -17,6 +17,7 @@ from .ai.fast_alexa import alexa_navigation
 from .ai.fast_layout import LAYOUT_TOOLS
 from .ai.models import UnresolvedSelection
 from .ai.tool_policy import GLOBAL_TOOLS
+from .model_names import canonical_model_names
 
 log = logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ def selection_request(command):
     scope = "train" if target.casefold().startswith("train ") else "engine"
     if scope == "train":
         target = target[6:].strip()
-    return {"query": target, "scope": scope}
+    return {"query": canonical_model_names(target), "scope": scope}
 
 
 def roster_search_request(command):
@@ -108,7 +109,10 @@ def roster_search_request(command):
     query, noun = match.groups()
     if re.search(r"\b(?:and|then|if|unless|except)\b|[;\r\n]", query, re.IGNORECASE):
         return None
-    return {"scope": "train" if noun.casefold() == "trains" else "engine", "query": query.strip()}
+    return {
+        "scope": "train" if noun.casefold() == "trains" else "engine",
+        "query": canonical_model_names(query.strip()),
+    }
 
 
 @dataclass(frozen=True)
