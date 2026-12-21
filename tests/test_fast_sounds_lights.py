@@ -102,6 +102,8 @@ def test_selected_lighting_maps_only_to_exact_catalog_variants(phrase, command):
         ("toggle my Amtrak switcher's cab lights", 737, "lighting_cab_toggle"),
         ("turn on the ditch lights on Biden", 88, "lighting_ditch_on"),
         ("set work lights on Biden to automatic", 88, "lighting_work_auto"),
+        ("turn on Biden's headlight", 88, "aux_aux2_option_one"),
+        ("turn off the headlight on engine 737", 737, "aux_aux2_option_one"),
     ],
 )
 def test_named_sound_lighting_resolves_and_ignores_previous_selection(phrase, address, action):
@@ -135,7 +137,7 @@ def test_named_sound_lighting_resolves_and_ignores_previous_selection(phrase, ad
         "turn all lights on",
         "turn the lights on",
         "turn the marker lights on",
-        "turn the headlights on",
+        "set the headlights to auto",
         "toggle ditch lights",
         "set ditch lights to auto",
         "turn cab lights on and move",
@@ -206,3 +208,32 @@ def test_unsupported_protocol_does_not_substitute_another_command(phrase):
     )
     assert result.status == "error" and result.model_requests == 0 and not backend.events
     assert len([e for e in result.executions if not e.invocation.read_only]) == 1
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "turn on the headlight",
+        "turn off the headlight",
+        "turn the headlights on",
+        "turn the headlights off",
+        "set the headlight to on",
+        "set the headlight to off",
+        "toggle the headlight",
+    ],
+)
+def test_headlight_on_and_off_send_one_aux2_toggle_without_model(phrase):
+    provider = ScriptedProvider()
+    result, backend = asyncio.run(
+        run(
+            provider,
+            phrase,
+            fast_controls=True,
+            write=True,
+            approve=AsyncMock(return_value=True),
+            context=CommandContext("engine", 60),
+        )
+    )
+    assert result.status == "completed" and result.model_requests == 0
+    assert not provider.requests
+    assert [(e["tmcc_id"], e["action"]) for e in backend.events] == [(60, "aux_aux2_option_one")]

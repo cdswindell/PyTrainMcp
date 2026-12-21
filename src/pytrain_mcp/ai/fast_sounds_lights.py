@@ -83,9 +83,18 @@ def sound_lighting_intent(text):
         light, state = match.groups()
     elif match := re.fullmatch(r"toggle (.+)", text):
         light, state = match.group(1), "toggle"
-    if light is None or not (prop := target_property(light, _LIGHT_PATTERN)):
+    if light is None or not (prop := target_property(light, rf"(?:{_LIGHT_PATTERN}|headlights?)")):
         return None
     name, owner = prop
+    if name in ("headlight", "headlights"):
+        if state not in ("on", "off", "toggle"):
+            return None
+        return (
+            "control_engine_function",
+            {"command": "aux_aux2_option_one"},
+            "Headlight toggle",
+            owner,
+        )
     kind = re.sub(r" lights?$", "", name)
     state = "auto" if state == "automatic" else state
     command = "lighting_" + _LIGHTS[kind] + "_" + state

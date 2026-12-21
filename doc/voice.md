@@ -247,7 +247,12 @@ marker, ground, hazard, Mars, Rule 17/Rule seventeen, strobe and work, followed 
 and `toggle ...` map only to corresponding entries already present in the native
 catalog. Unsupported combinations such as ditch auto or work toggle defer in full
 to the model. Generic lights, marker lights without loco/tender qualification,
-headlights and special flash/pulse patterns are not guessed by the fast parser.
+and special flash/pulse patterns are not guessed by the fast parser.
+
+Headlight on, off and toggle requests each send one `aux_aux2_option_one` command
+(Aux 2). Both “turn on the headlight” and “turn off the headlight” toggle it;
+these requests do not guarantee an absolute on/off state. Named engine/train
+owners use the same target resolution as other lighting commands.
 
 These forms work for engine or train targets through the same target binding,
 resolution, identity, schema and approval pipeline. Basic horn/whistle support
