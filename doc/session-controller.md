@@ -144,14 +144,21 @@ without this optional capability still receives the candidate text. Resolving an
 engine is distinct from selecting it; model responses that claim an uncommitted
 selection are rejected rather than used as a new control target.
 
-A display-backed session also routes explicit browsing requests such as
-`Show my Pacific engines`, `List my Amtrak trains`, or `Find my GP35 locomotives`
-directly to that optional callback. It strips the browse verb, possessive and
-scope noun, so the search box receives `Pacific`, `Amtrak`, or `GP35` respectively.
-The response kind is `roster`. No resolver/model request or layout control is
-sent, and browsing does not change the selected target or clear a failed-selection
-block. The operator must choose a row to establish a new target. Hosts without
-roster search support keep the existing model-query behavior.
+In a display-backed session, `Show my Pacific engines`, `Show my Biden engine`,
+and equivalent named/model requests resolve against the current roster without a model call. With both GUI
+callbacks available, **show** displays a single uniquely resolved engine/train
+using the normal acknowledged selection flow. Multiple matches open the roster
+with the canonical query in its search box; the operator chooses a row. Equipment
+category words and their plurals are removed from the query, and explicit train
+requests stay in train scope. A grammatical plural fallback is resolved again
+using its canonical query before selecting anything.
+
+`List` and `Find` retain roster browsing even for a single match. Browsing keeps
+the current control target and failed-selection guard; a successful unique Show
+is a real selection and clears that guard. Lookup never narrows several live
+matches using previously started engines. Hosts without GUI selection support
+retain roster browsing, and hosts without roster callbacks retain model queries.
+No display or roster request sends a physical layout command.
 
 Lookup transport errors, explicit-ID errors and refused display selections do not
 become no-match name searches. A failed search callback does not choose a fallback

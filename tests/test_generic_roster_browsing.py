@@ -24,7 +24,7 @@ from pytrain_mcp.session import SessionController, roster_search_request
         ("Evening Express", "train", 1),
     ],
 )
-def test_arbitrary_live_roster_names_open_search_without_selecting(name, scope, count):
+def test_show_opens_one_live_match_or_browses_multiple_matches(name, scope, count):
     async def exercise():
         backend = roster()
         backend._rows[scope] = [
@@ -32,7 +32,7 @@ def test_arbitrary_live_roster_names_open_search_without_selecting(name, scope, 
             for i in range(count)
         ]
         provider = ScriptedProvider()
-        search, selection = AsyncMock(), AsyncMock()
+        search, selection = AsyncMock(), AsyncMock(side_effect=lambda target: target)
         async with Client(create_server(backend, write=True, demo=True)) as client:
             interpreter = CommandInterpreter(client, provider, write=True, fast_controls=True)
             controller = SessionController(
@@ -42,10 +42,17 @@ def test_arbitrary_live_roster_names_open_search_without_selecting(name, scope, 
                 request_selection=selection,
             )
             response = await controller.submit("show my " + name, navigation=False)
-            assert response.kind == "roster" and not response.error
-            search.assert_awaited_once_with(scope, name)
-            selection.assert_not_called()
-            assert controller.state.selection == CommandContext("engine", 737)
+            assert not response.error
+            if count == 1:
+                assert response.kind == "selection"
+                selection.assert_awaited_once_with(CommandContext(scope, 200))
+                search.assert_not_called()
+                assert controller.state.selection == CommandContext(scope, 200)
+            else:
+                assert response.kind == "roster"
+                search.assert_awaited_once_with(scope, name)
+                selection.assert_not_called()
+                assert controller.state.selection == CommandContext("engine", 737)
             assert not provider.requests and not backend.events
             await controller.close()
 
@@ -214,6 +221,219 @@ def test_show_me_numeric_model_plurals_opens_matching_roster_rows(name, suffix, 
             search.assert_awaited_once_with("engine", name)
             assert controller.state.selection == CommandContext("engine", 737)
             assert not provider.requests and not backend.events
+            await controller.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "noun,scope",
+    [
+        ("engine", "engine"),
+        ("engines", "engine"),
+        ("locomotive", "engine"),
+        ("train", "train"),
+        ("trains", "train"),
+    ],
+)
+@pytest.mark.parametrize("count", [0, 1, 2])
+def test_show_named_equipment_uses_live_match_count_and_requested_scope(noun, scope, count):
+    async def exercise():
+        backend = roster()
+        backend._rows[scope] = [
+            {"scope": scope, "tmcc_id": 200 + i, "road_name": "Custom Railroad ZX9000"}
+            for i in range(count)
+        ]
+        other = "train" if scope == "engine" else "engine"
+        backend._rows[other] = [
+            {"scope": other, "tmcc_id": 300, "road_name": "Custom Railroad ZX9000"}
+        ]
+        search = AsyncMock()
+        select = AsyncMock(side_effect=lambda target: target)
+        provider = ScriptedProvider()
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            controller = SessionController(
+                CommandInterpreter(client, provider, fast_controls=True),
+                selection=CommandContext("engine", 737),
+                request_roster_search=search,
+                request_selection=select,
+            )
+            response = await controller.submit("Show my Custom Railroad " + noun, navigation=False)
+            assert not response.error
+            if count == 1:
+                assert response.kind == "selection"
+                select.assert_awaited_once_with(CommandContext(scope, 200))
+                search.assert_not_called()
+                assert controller.state.selection == CommandContext(scope, 200)
+            else:
+                assert response.kind == "roster"
+                search.assert_awaited_once_with(scope, "Custom Railroad")
+                select.assert_not_called()
+                assert controller.state.selection == CommandContext("engine", 737)
+            assert not provider.requests and not backend.events
+            await controller.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("name", ["Camelback", "ZX9000"])
+@pytest.mark.parametrize("count", [1, 2])
+def test_show_plural_fallback_revalidates_before_selecting_a_unique_match(name, count):
+    async def exercise():
+        backend = roster()
+        backend._rows["engine"] = [
+            {"scope": "engine", "tmcc_id": 200 + i, "road_name": "Example " + name}
+            for i in range(count)
+        ]
+        select, search = AsyncMock(side_effect=lambda target: target), AsyncMock()
+        async with Client(create_server(backend, demo=True)) as client:
+            controller = SessionController(
+                CommandInterpreter(client, ScriptedProvider(), fast_controls=True),
+                request_selection=select,
+                request_roster_search=search,
+            )
+            response = await controller.submit("Show my " + name + "s")
+            if count == 1:
+                assert response.kind == "selection"
+                select.assert_awaited_once_with(CommandContext("engine", 200))
+                search.assert_not_called()
+            else:
+                assert response.kind == "roster"
+                search.assert_awaited_once_with("engine", name)
+                select.assert_not_called()
+            assert not backend.events
+            await controller.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("verb", ["list", "find"])
+def test_list_and_find_keep_the_roster_open_even_for_one_match(verb):
+    async def exercise():
+        search, select = AsyncMock(), AsyncMock()
+        async with Client(create_server(roster(), demo=True)) as client:
+            controller = SessionController(
+                CommandInterpreter(client, ScriptedProvider(), fast_controls=True),
+                request_selection=select,
+                request_roster_search=search,
+            )
+            response = await controller.submit(verb + " my Biden engine")
+            assert response.kind == "roster"
+            search.assert_awaited_once_with("engine", "Biden")
+            select.assert_not_called()
+            await controller.close()
+
+    asyncio.run(exercise())
+
+
+def test_unique_show_requires_host_acknowledgment_before_adopting_target():
+    async def exercise():
+        select, search = AsyncMock(return_value=CommandContext("engine", 41)), AsyncMock()
+        backend = roster()
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            controller = SessionController(
+                CommandInterpreter(client, ScriptedProvider(), write=True, fast_controls=True),
+                selection=CommandContext("engine", 737),
+                request_selection=select,
+                request_roster_search=search,
+            )
+            response = await controller.submit("Show my Biden engine")
+            assert response.error and "did not match" in response.text
+            assert controller.state.selection == CommandContext("engine", 737)
+            search.assert_not_called()
+            assert (await controller.submit("Start up")).error
+            assert not backend.events
+            await controller.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "prefix", ["Show", "Please show", "Could you show", "Would you please show"]
+)
+def test_unique_show_accepts_polite_prefixes_without_a_model_call(prefix):
+    async def exercise():
+        select, search = AsyncMock(side_effect=lambda target: target), AsyncMock()
+        provider = ScriptedProvider()
+        async with Client(create_server(roster(), demo=True)) as client:
+            controller = SessionController(
+                CommandInterpreter(client, provider, fast_controls=True),
+                request_selection=select,
+                request_roster_search=search,
+            )
+            response = await controller.submit(prefix + " my Biden engine", navigation=False)
+            assert response.kind == "selection"
+            select.assert_awaited_once_with(CommandContext("engine", 88))
+            search.assert_not_called()
+            assert not provider.requests
+            await controller.close()
+
+    asyncio.run(exercise())
+
+
+def test_multiple_show_matches_are_not_narrowed_by_the_last_started_engine():
+    async def exercise():
+        backend = roster()
+        backend._rows["engine"].append(
+            {"scope": "engine", "tmcc_id": 201, "road_name": "Biden Heritage"}
+        )
+        provider = ScriptedProvider()
+        search, select = AsyncMock(), AsyncMock()
+        async with Client(create_server(backend, write=True, demo=True)) as client:
+            interpreter = CommandInterpreter(
+                client,
+                provider,
+                write=True,
+                fast_controls=True,
+                remember_control_target=True,
+                approve=AsyncMock(return_value=True),
+            )
+            controller = SessionController(
+                interpreter,
+                selection=CommandContext("engine", 737),
+                request_selection=select,
+                request_roster_search=search,
+            )
+            assert not (await controller.submit("Start engine 88")).error
+            assert interpreter.last_control_target == CommandContext("engine", 88)
+            response = await controller.submit("Show my Biden engines")
+            assert response.kind == "roster"
+            search.assert_awaited_once_with("engine", "Biden")
+            select.assert_not_called()
+            assert interpreter.last_control_target == CommandContext("engine", 88)
+            assert controller.state.selection == CommandContext("engine", 737)
+            assert len(backend.events) == 1 and not provider.requests
+            await controller.close()
+
+    asyncio.run(exercise())
+
+
+def test_unique_show_can_recover_a_failed_selection_and_target_its_followup():
+    async def exercise():
+        backend = roster()
+        search, select = AsyncMock(), AsyncMock(side_effect=lambda target: target)
+        provider = ScriptedProvider()
+        async with Client(create_server(backend, demo=True, write=True)) as client:
+            controller = SessionController(
+                CommandInterpreter(
+                    client,
+                    provider,
+                    write=True,
+                    fast_controls=True,
+                    approve=AsyncMock(return_value=True),
+                ),
+                selection=CommandContext("engine", 737),
+                request_selection=select,
+                request_roster_search=search,
+            )
+            assert (await controller.submit("Select my missing engine")).error
+            response = await controller.submit("Show my Biden engine")
+            assert response.kind == "selection" and not response.error
+            assert controller.state.selection == CommandContext("engine", 88)
+            select.assert_awaited_once_with(CommandContext("engine", 88))
+            assert not (await controller.submit("Ring the bell once")).error
+            assert backend.events[-1]["tmcc_id"] == 88
+            assert not provider.requests
             await controller.close()
 
     asyncio.run(exercise())

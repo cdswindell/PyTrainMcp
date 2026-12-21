@@ -110,11 +110,11 @@ def selection_request(command):
 
 
 def roster_search_request(command, *, allow_shorthand=False):
-    """Browse named engine/train rows without changing the selected control target."""
+    """Parse named engine/train display requests without assuming a match count."""
     match = re.fullmatch(
         r"\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
         r"(?:show|list|find)\s+(?:me\s+)?(?:(?:all\s+)?(?:my|the)\s+|all\s+)?"
-        r"(.+?)\s+(engines|locomotives|trains)[.!?]*\s*",
+        r"(.+?)\s+(engines?|locomotives?|trains?)[.!?]*\s*",
         command,
         re.IGNORECASE,
     )
@@ -141,8 +141,15 @@ def roster_search_request(command, *, allow_shorthand=False):
     # ASR often writes numeric model plurals with a possessive apostrophe.
     # Keep this normalization in browse requests, never physical-control targets.
     query = re.sub(r"\b([\w-]*[0-9][\w-]*)['’]s\b", r"\1s", query, flags=re.IGNORECASE)
-    result = roster_target_query(query, scope="train" if noun.casefold() == "trains" else "engine")
-    return result if result["query"] else None
+    result = roster_target_query(
+        query, scope="train" if noun.casefold().startswith("train") else "engine"
+    )
+    return (
+        result
+        if result["query"]
+        and result["query"].casefold() not in {"my", "the", "all", "all my", "all the"}
+        else None
+    )
 
 
 @dataclass(frozen=True)
@@ -486,26 +493,31 @@ class SessionController:
             return SessionResponse("quit")
         if navigation and text == "/help":
             return SessionResponse("help", SESSION_HELP)
+        browse_match = None
         browse = roster_search_request(command)
         if browse is not None and self._request_roster_search is not None:
             try:
-                matched = await self.interpreter.resolve_roster_query(**browse)
+                browse_match = await self.interpreter.resolve_roster_match(**browse)
             except AIError:
                 return SessionResponse(
                     "error", "Could not look up the roster. Selection did not change.", True
                 )
-            if matched is not None:
-                browse["query"] = matched
+            if browse_match is not None:
+                browse["query"] = browse_match.query
         if browse is None and self._request_roster_search is not None:
             shorthand = roster_search_request(command, allow_shorthand=True)
             if shorthand is not None:
                 try:
-                    for scope in ("engine", "train"):
-                        query = await self.interpreter.resolve_roster_query(
+                    explicit_scope = re.search(
+                        r"\b(?:engines?|locomotives?|trains?)\b", command, re.IGNORECASE
+                    )
+                    scopes = (shorthand["scope"],) if explicit_scope else ("engine", "train")
+                    for scope in scopes:
+                        browse_match = await self.interpreter.resolve_roster_match(
                             query=shorthand["query"], scope=scope
                         )
-                        if query is not None:
-                            browse = {"scope": scope, "query": query}
+                        if browse_match is not None:
+                            browse = {"scope": scope, "query": browse_match.query}
                             break
                 except AIError:
                     return SessionResponse(
@@ -513,6 +525,25 @@ class SessionController:
                     )
         if browse is not None and self._request_roster_search is not None:
             scope, query = browse["scope"], browse["query"]
+            show = re.match(
+                r"\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?show\b",
+                command,
+                re.IGNORECASE,
+            )
+            if (
+                show
+                and self._request_selection is not None
+                and browse_match is not None
+                and browse_match.selection is not None
+            ):
+                context = browse_match.selection
+                try:
+                    await self._requested_selection(context)
+                except AIError as exc:
+                    self._selection_failed = True
+                    self.interpreter.clear_reference()
+                    return SessionResponse("error", str(exc) + " Selection did not change.", True)
+                return SessionResponse("selection", f"Selected {context.scope} {context.tmcc_id}.")
             try:
                 await self._request_roster_search(scope, query)
             except Exception:

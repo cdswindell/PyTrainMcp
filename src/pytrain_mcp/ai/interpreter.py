@@ -33,6 +33,7 @@ from .models import (
     CommandContext,
     InterpretationResult,
     ModelProvider,
+    RosterMatch,
     ToolCall,
     ToolExecution,
     ToolInvocation,
@@ -464,23 +465,42 @@ class CommandInterpreter:
 
     async def resolve_roster_query(self, *, query: str, scope: str) -> str | None:
         """Verify a browse term without selecting, narrowing by history, or changing references."""
+        match = await self.resolve_roster_match(query=query, scope=scope)
+        return match.query if match is not None else None
+
+    async def resolve_roster_match(self, *, query: str, scope: str) -> RosterMatch | None:
+        """Read live candidates and a unique target without using control history."""
         async with self._lock:
-            invocation = self._validate(
-                ToolCall(
-                    "host-roster-search",
-                    "resolve_engine",
-                    json.dumps({"query": query, "tmcc_id": None, "scope": scope}),
-                ),
-                await self._discover(),
-            )
-            try:
+            specs = await self._discover()
+
+            async def lookup(term):
+                invocation = self._validate(
+                    ToolCall(
+                        "host-roster-search",
+                        "resolve_engine",
+                        json.dumps({"query": term, "tmcc_id": None, "scope": scope}),
+                    ),
+                    specs,
+                )
                 result = await asyncio.wait_for(
                     self.services.call_tool(invocation.name, invocation.arguments),
                     self.tool_timeout,
                 )
                 if result.is_error or not isinstance(result.structured_content, dict):
                     raise AIError("Could not look up the roster.")
-                data = result.structured_content
+                return result.structured_content
+
+            try:
+                data = await lookup(query)
+                matched = data.get("matched_query")
+                filter_query = matched if isinstance(matched, str) and matched.strip() else query
+                if data.get("match_mode") == "plural_roster_search":
+                    # A plural fallback only offers rows. Revalidate its canonical
+                    # query before allowing the host to select a unique identity.
+                    data = await lookup(filter_query)
+                    matched = data.get("matched_query")
+                    if isinstance(matched, str) and matched.strip():
+                        filter_query = matched
                 rows = data.get("candidates", [])
                 if not isinstance(rows, list):
                     raise AIError("Invalid roster lookup response.")
@@ -492,8 +512,19 @@ class CommandInterpreter:
                     for row in rows
                 ):
                     return None
-                matched = data.get("matched_query")
-                return matched if isinstance(matched, str) and matched.strip() else query
+                selected = data.get("selected")
+                context = None
+                if selected is not None:
+                    if not isinstance(selected, dict):
+                        raise AIError("Invalid roster selection response.")
+                    context = CommandContext(selected.get("scope"), selected.get("tmcc_id"))
+                    if context.scope != scope or not any(
+                        row.get("scope") == scope and row.get("tmcc_id") == context.tmcc_id
+                        for row in rows
+                        if isinstance(row, dict)
+                    ):
+                        raise AIError("Roster selection did not match the live candidates.")
+                return RosterMatch(filter_query, context)
             except AIError:
                 raise
             except Exception:

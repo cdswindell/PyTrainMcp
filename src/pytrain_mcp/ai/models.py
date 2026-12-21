@@ -50,6 +50,14 @@ class CommandContext:
 
 
 @dataclass(frozen=True)
+class RosterMatch:
+    """A live roster query and its optional unambiguous operating target."""
+
+    query: str
+    selection: CommandContext | None = None
+
+
+@dataclass(frozen=True)
 class ToolSpec:
     name: str
     description: str
