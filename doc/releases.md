@@ -100,3 +100,21 @@ Use prereleases while Mac and Deck hardware validation is underway. PyCab should
 pin a specific tested version, including its prerelease suffix, in each application
 build. Its end users install the application normally; they do not need pip or a
 PyPI account. Android packaging and implementation remain deferred.
+
+
+## OpenAI SDK 3 compatibility
+
+OpenAI extras require `openai>=3.74.1,<4` ([SDK release](https://pypi.org/project/openai/3.74.1/)).
+The Responses, model-access preflight,
+and multipart transcription API contracts remain unchanged in our adapters.
+Custom test transports now use HTTPX2, the SDK's default transport. Successful
+HTTPX2 requests follow the same debug-only logging policy as HTTPX; errors remain
+visible. SDK retries remain disabled so a transport failure cannot replay a
+possibly submitted command. The default tox matrix installs the SDK extra and
+requires its real in-memory HTTP contract tests on every supported Python version.
+
+Flatpak lock generation must resolve the new SDK and HTTPX2 dependency closure;
+regenerate its target lock rather than copying old HTTPX wheel/hash entries.
+This SDK migration changes cloud API integration, not the local Whisper model,
+GPU runtime, or transcription performance. No live API requests are needed for
+compatibility tests.

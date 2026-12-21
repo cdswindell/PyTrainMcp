@@ -22,4 +22,5 @@ _FILTER = _SuccessfulRequestFilter()
 
 def configure_http_logging():
     """Idempotently filter request successes while preserving failures and host handlers."""
-    logging.getLogger("httpx").addFilter(_FILTER)
+    for name in ("httpx", "httpx2"):
+        logging.getLogger(name).addFilter(_FILTER)

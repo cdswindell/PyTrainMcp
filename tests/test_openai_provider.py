@@ -91,7 +91,7 @@ def test_installed_openai_sdk_http_contract():
         import openai
     else:
         openai = pytest.importorskip("openai")
-    import httpx
+    import httpx2 as httpx
 
     requests = []
 
@@ -189,7 +189,7 @@ def test_model_preflight_sdk_contract_without_inference(status):
         import openai
     else:
         openai = pytest.importorskip("openai")
-    import httpx
+    import httpx2 as httpx
 
     requests = []
 
@@ -247,5 +247,34 @@ def test_model_preflight_timeout_is_bounded_without_retry():
         with pytest.raises(AIError, match="timed out"):
             await provider.check_model()
         retrieve.assert_awaited_once_with("configured-model")
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("failure", [401, 403, 404, 429, 500, "timeout"])
+def test_sdk_failures_are_not_retried_or_exposed(failure):
+    import httpx2
+
+    openai = pytest.importorskip("openai")
+
+    requests = []
+
+    def reply(request):
+        requests.append(request)
+        if failure == "timeout":
+            raise httpx2.ConnectTimeout("private diagnostic", request=request)
+        return httpx2.Response(failure, json={"error": {"message": "private diagnostic"}})
+
+    async def exercise():
+        async with openai.AsyncOpenAI(
+            api_key="fake-key",
+            max_retries=0,
+            http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(reply)),
+        ) as client:
+            provider = OpenAIProvider(client=client)
+            with pytest.raises(AIError) as caught:
+                await provider.session("test", "test", (TOOL,)).next(())
+            assert "private diagnostic" not in str(caught.value)
+        assert len(requests) == 1
 
     asyncio.run(exercise())

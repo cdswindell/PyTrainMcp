@@ -28,11 +28,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-openai = ["openai>=2,<3", "python-dotenv>=1,<2"]
+openai = ["openai>=3.74.1,<4", "python-dotenv>=1,<2"]
 local-voice = ["huggingface-hub>=1,<2"]
 native = ["pytrain-ogr-nogpio>=2.20.2,<4"]
-voice = ["openai>=2,<3", "python-dotenv>=1,<2", "sounddevice>=0.5,<1"]
+voice = ["openai>=3.74.1,<4", "python-dotenv>=1,<2", "sounddevice>=0.5,<1"]
 dev = [
+    "httpx2>=2.18,<3",
     "python-dotenv>=1,<2",
     "build>=1",
     "pytest>=8,<10",
@@ -81,8 +82,11 @@ envlist = py311,py312,py313,py314,lint
 skip_missing_interpreters = false
 
 [testenv]
-extras = dev
-commands = python -m pytest {posargs}
+extras = dev,openai
+setenv = PYTRAIN_MCP_REQUIRE_OPENAI_TESTS=1
+commands =
+    python -m pip check
+    python -m pytest {posargs}
 
 [testenv:lint]
 skip_install = true

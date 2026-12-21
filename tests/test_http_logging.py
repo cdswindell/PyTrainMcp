@@ -7,9 +7,12 @@ import pytest
 from pytrain_mcp.http_logging import configure_http_logging
 
 
+@pytest.mark.parametrize("logger_name", ["httpx", "httpx2"])
 @pytest.mark.parametrize("debug", [False, True])
-def test_request_logging_preserves_failures_and_only_debug_shows_success(caplog, debug):
-    logger = logging.getLogger("httpx")
+def test_request_logging_preserves_failures_and_only_debug_shows_success(
+    caplog, debug, logger_name
+):
+    logger = logging.getLogger(logger_name)
     original_filters = list(logger.filters)
     try:
         configure_http_logging()

@@ -185,7 +185,7 @@ def test_installed_sdk_transcription_contract_uses_one_wav_upload():
         import openai
     else:
         openai = pytest.importorskip("openai")
-    import httpx
+    import httpx2 as httpx
 
     requests = []
 
