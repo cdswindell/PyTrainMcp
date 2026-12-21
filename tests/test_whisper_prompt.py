@@ -114,3 +114,13 @@ def test_hint_diagnostics_distinguish_words_and_tokens_and_list_omissions(tmp_pa
     caplog.clear()
     roster_hint(base, ["amtrak", "strasburg"], tokenizer=tokenizer, warn=False)
     assert not caplog.records
+
+
+def test_frequency_priorities_apply_inside_native_token_budget(tmp_path):
+    tokenizer = WhisperPromptTokenizer(model_file(tmp_path, [b" strasburg"]))
+    words = {f"rarew{number}": 1 for number in range(100)}
+    words["strasburg"] = 30
+    hint = roster_hint("x" * 180, words, tokenizer=tokenizer)
+    assert hint.startswith("x" * 180 + "\nRoster vocabulary: strasburg")
+    assert tokenizer.count(hint) <= tokenizer.budget
+    assert sum(word in hint.split() for word in words) < len(words)

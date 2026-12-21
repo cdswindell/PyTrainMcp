@@ -52,8 +52,9 @@ class RosterSearchHost(SelectionHost, Protocol):
 
 
 class VoiceEvent(TypedDict, total=False):
-    kind: Literal["state", "message", "transcript", "error", "approval", "command_status"]
+    kind: Literal["state", "message", "transcript", "error", "approval", "command_status", "focus"]
     message: str
+    pane: str
     ready: bool
     request_id: int
     receipt_id: str

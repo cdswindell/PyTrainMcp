@@ -68,7 +68,7 @@ def test_warm_once_and_no_speech_does_not_reach_session():
         assert ticket is not None and worker.begin() is None
         worker.submit(ticket, b"first")
         worker.submit(ticket, b"duplicate")
-        next_event(events, "message", lambda e: e["message"] == "Bell queued.")
+        next_event(events, "message", lambda e: e["message"] == "Bell sent.")
         next_event(events, "state", lambda e: e.get("ready"))
         worker.submit(worker.begin(), b"second")
         next_event(events, "message", lambda e: "No speech" in e["message"])
@@ -375,10 +375,31 @@ def test_worker_separates_recognition_and_command_processing_timing(monkeypatch)
         assert finished["model_requests"] == 0 and finished["local_control"]
         heard = next(i for i, event in enumerate(observed) if event["kind"] == "transcript")
         processing = next(
-            i for i, event in enumerate(observed) if event.get("message") == "Processing command…"
+            i for i, event in enumerate(observed) if event.get("message") == "Sending command…"
         )
         assert heard < processing
     finally:
         worker.close()
         worker._thread.join(timeout=4)
     assert not worker._thread.is_alive()
+
+
+@pytest.mark.parametrize(
+    "phrase", ["Switch focus", "Change active Pane", "Toggle the focused panel", "Swap panes"]
+)
+def test_focus_requests_are_local_complete_utterances(phrase):
+    from pytrain_mcp.pycab_voice import focus_request
+
+    assert focus_request(phrase) == "toggle"
+
+
+def test_focus_does_not_capture_layout_switches_or_compounds():
+    from pytrain_mcp.pycab_voice import focus_request, voice_message
+
+    for phrase in (
+        "Throw switch 12 out",
+        "Do not switch focus",
+        "Switch focus and start engine 88",
+    ):
+        assert focus_request(phrase) is None
+    assert voice_message("Bell queued. Physical execution is not confirmed.") == "Bell sent."

@@ -9,6 +9,7 @@ import time
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import dataclass
+from time import monotonic
 from typing import Literal
 
 from .ai import AIError, CommandContext, CommandInterpreter, InterpretationResult
@@ -189,6 +190,7 @@ class SessionController:
         echo: bool = False,
         set_echo: Callable[[bool], Awaitable[bool]] | None = None,
         request_selection: Callable[[CommandContext], Awaitable[CommandContext]] | None = None,
+        request_layout_selection: Callable[[str, int], Awaitable[None]] | None = None,
         request_roster_search: Callable[[str, str], Awaitable[None]] | None = None,
         on_event: Callable[[SessionEvent], None] | None = None,
         follow_control_target: bool = False,
@@ -199,8 +201,10 @@ class SessionController:
         self._selection = selection
         self._selection_failed = False
         self._pending_coupler = None
+        self._clarification = None
         self.demo, self._echo = demo, echo
         self._set_echo = set_echo
+        self._request_layout_selection = request_layout_selection
         self._request_selection = request_selection
         self._request_roster_search = request_roster_search
         self._on_event = on_event
@@ -240,6 +244,7 @@ class SessionController:
                 log.warning("Session event observer failed (%s).", type(exc).__name__)
 
     def _commit_selection(self, context, *, clear_all=False, origin="application"):
+        self._clarification = None
         self._pending_coupler = None
         self._generation += 1
         self._selection = context
@@ -272,6 +277,22 @@ class SessionController:
                         SessionEvent("response", response=SessionResponse("error", str(exc), True))
                     )
                     return False
+        layout_scope = LAYOUT_TOOLS.get(invocation.name)
+        if (
+            self._follow_control_target
+            and layout_scope in ("switch", "route")
+            and self._request_layout_selection is not None
+        ):
+            try:
+                address = invocation.arguments["tmcc_id"]
+                await self._request_layout_selection(layout_scope, address)
+                self._commit_selection(None, origin="command")
+                self.interpreter.adopt_layout_selection(layout_scope, address)
+            except Exception as exc:
+                self._emit(
+                    SessionEvent("response", response=SessionResponse("error", str(exc), True))
+                )
+                return False
         return await self._original_approve(invocation)
 
     async def _cancel_active(self):
@@ -293,6 +314,7 @@ class SessionController:
 
     async def cancel(self):
         """Invalidate queued work and cooperatively cancel the active request."""
+        self._clarification = None
         self._pending_coupler = None
         self._changes += 1
         self._generation += 1
@@ -412,6 +434,15 @@ class SessionController:
                 "",
                 text,
             )
+        clarification = self._clarification
+        self._clarification = None
+        clarification_context = (
+            clarification[0]
+            if clarification is not None and monotonic() <= clarification[1]
+            else None
+        )
+        if clarification is not None and clarification_context is None:
+            self.interpreter.clear_reference()
         pending = self._pending_coupler
         self._pending_coupler = None
         completed = pending.complete(text) if pending is not None else None
@@ -422,7 +453,7 @@ class SessionController:
                 "error", "No active coupler clarification. Repeat the full coupler request.", True
             )
         try:
-            request = pending_coupler(text)
+            request = pending_coupler(text, self._selection or self.interpreter.last_control_target)
         except (AIError, ValueError) as exc:
             return SessionResponse("error", str(exc), True)
         if request is not None:
@@ -578,7 +609,9 @@ class SessionController:
                 )
         started = time.perf_counter()
         try:
-            result = await self.interpreter.execute(command, context=self._selection)
+            result = await self.interpreter.execute(
+                command, context=clarification_context or self._selection
+            )
         except (AIError, ValueError) as exc:
             return SessionResponse("error", str(exc), True)
         finally:
@@ -642,4 +675,24 @@ class SessionController:
                 True,
                 result,
             )
+        if (
+            result.status == "completed"
+            and "?" in result.text
+            and all(event.invocation.read_only for event in result.executions)
+        ):
+            targets = {
+                (row.get("scope"), row.get("tmcc_id"))
+                for event in result.executions
+                if event.invocation.name == "resolve_engine" and isinstance(event.output, dict)
+                for row in [event.output.get("selected")]
+                if isinstance(row, dict) and row.get("scope") in ("engine", "train")
+            }
+            target = (
+                CommandContext(*next(iter(targets)))
+                if len(targets) == 1
+                else (clarification_context or self._selection if not targets else None)
+            )
+            if target is not None:
+                self._clarification = (target, monotonic() + 120.0)
+                self.interpreter.bind_clarification(target)
         return SessionResponse("result", result=result, error=result.status != "completed")

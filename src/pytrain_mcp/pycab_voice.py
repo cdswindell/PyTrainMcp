@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from threading import Lock, Thread
@@ -20,6 +21,37 @@ from .server import create_attached_server
 from .services import MCPServices
 
 log = logging.getLogger(__name__)
+
+
+def voice_message(text):
+    """Keep transport feedback concise without asserting physical completion."""
+    text = re.sub(
+        r"\s*Physical (?:execution|startup|shutdown) (?:is not|isn['’]t) confirmed\.?",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
+    return re.sub(
+        r"\b(queued|queuing|queueing)\b",
+        lambda match: (
+            ("Sent" if match[0][0].isupper() else "sent")
+            if match[0].casefold() == "queued"
+            else "Sending"
+        ),
+        text,
+        flags=re.IGNORECASE,
+    ).strip()
+
+
+def focus_request(text):
+    """Recognize a complete pane navigation request without a layout command."""
+    match = re.fullmatch(
+        r"\s*(?:please )?(?:switch|change|toggle|swap) (?:the )?"
+        r"(?:(?:active|focused) )?(?:focus|panes?|panels?)(?: please)?[.!?]*\s*",
+        text,
+        re.IGNORECASE,
+    )
+    return "toggle" if match else None
 
 
 class LocalOnlyProvider:
@@ -276,11 +308,21 @@ class LocalVoiceWorker:
                             self._ticket = (epoch, self.monitor.current)
                         return committed
 
+                    async def select_layout(scope, address):
+                        with self._lock:
+                            epoch = self._epoch
+                        await bridge.request_layout_selection(scope, address)
+                        with self._lock:
+                            if self._closed or epoch != self._epoch:
+                                raise asyncio.CancelledError
+                            self._ticket = (epoch, self.monitor.current)
+
                     self._session = create_command_session(
                         services,
                         provider,
                         write=True,
                         request_selection=select,
+                        request_layout_selection=select_layout,
                         request_roster_search=bridge.request_roster_search,
                         request_approval=self._ask_approval,
                         is_current=self._valid,
@@ -378,7 +420,11 @@ class LocalVoiceWorker:
                 self.emit("message", message="No speech detected.")
                 return
             self.emit("transcript", message=text)
-            self.emit("state", message="Processing command…", ready=False)
+            focus = focus_request(text)
+            if focus is not None:
+                self.emit("focus", pane=focus, message="Changed active pane.")
+                return
+            self.emit("state", message="Sending command…", ready=False)
             started = perf_counter()
             response = await self._session.submit(
                 text, navigation=False, expected_generation=generation
@@ -391,7 +437,10 @@ class LocalVoiceWorker:
                 or getattr(response, "kind", None) in {"selection", "roster", "echo"}
             )
             if not self._present_lifecycle_receipt(response):
-                self.emit("message", message=response.text or (result.text if result else ""))
+                self.emit(
+                    "message",
+                    message=voice_message(response.text or (result.text if result else "")),
+                )
         except asyncio.CancelledError:
             pass
         except Exception as exc:

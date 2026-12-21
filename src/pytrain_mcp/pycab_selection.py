@@ -19,6 +19,11 @@ def _context(snapshot):
     return None
 
 
+def _layout_key(snapshot):
+    scope = str(getattr(snapshot.scope, "name", snapshot.scope)).casefold()
+    return (scope, snapshot.tmcc_id) if scope in ("switch", "route") else None
+
+
 class PyCabSelectionBridge:
     """Adapt cab_selection.request_selection/current/subscribe to a worker loop.
 
@@ -51,7 +56,9 @@ class PyCabSelectionBridge:
         await self._adopt(initial)
 
     def _changed(self, snapshot):
-        own_change = self._expected is not None and _context(snapshot) == self._expected
+        own_change = self._expected is not None and (
+            _context(snapshot) == self._expected or _layout_key(snapshot) == self._expected
+        )
         if not own_change and self._on_external_selection is not None:
             self._on_external_selection()
         loop = self._loop
@@ -66,7 +73,9 @@ class PyCabSelectionBridge:
             return
         self._revision = snapshot.revision
         context = _context(snapshot)
-        if self._expected is not None and context == self._expected:
+        if self._expected is not None and (
+            context == self._expected or _layout_key(snapshot) == self._expected
+        ):
             return  # Our committed GUI notification; the requester adopts it.
         task = self._loop.create_task(self._adopt(snapshot))
         self._tasks.add(task)
@@ -106,6 +115,22 @@ class PyCabSelectionBridge:
             raise
         except Exception:
             raise AIError("PyCab could not open the requested roster search.") from None
+
+    async def request_layout_selection(self, scope, address):
+        if self._closed or self._controller is None or self._pending is not None:
+            raise AIError("PyCab layout selection is unavailable.")
+        try:
+            self._expected = (scope, address)
+            self._pending = self.monitor.request_selection(scope.upper(), address)
+            committed = await asyncio.wrap_future(self._pending)
+            if self._closed or _layout_key(committed) != (scope, address):
+                raise AIError("PyCab did not commit the requested switch/route.")
+            self._revision = max(self._revision, committed.revision)
+        finally:
+            if self._pending is not None and not self._pending.done():
+                self._pending.cancel()
+            self._pending = None
+            self._expected = None
 
     async def request_selection(self, context):
         if self._closed or self._controller is None:

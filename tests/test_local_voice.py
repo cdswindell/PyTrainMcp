@@ -184,3 +184,17 @@ def test_roster_warning_only_repeats_when_vocabulary_changes(tmp_path, caplog):
     words.update(f"engine{i}" for i in range(128))
     transcriber._hint()
     assert len(caplog.records) == 3
+
+
+def test_frequency_packing_prioritizes_common_words_and_refreshes_changed_counts(tmp_path):
+    counts = {f"word{i}": 1 for i in range(100)}
+    counts["strasburg"] = 20
+    transcriber = LocalWhisperTranscriber(
+        LocalVoiceConfig(tmp_path, tmp_path, tmp_path), words_provider=lambda: counts
+    )
+    first = transcriber._hint()
+    assert first.startswith("\nRoster vocabulary: strasburg")
+    counts["pacific"] = 30
+    second = transcriber._hint()
+    assert second.startswith("\nRoster vocabulary: pacific, strasburg")
+    assert second != first

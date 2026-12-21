@@ -569,6 +569,24 @@ tokens; oversized hints retain the last tokens. Bytes and words are not token
 counts. Raising the roster word/byte limits alone can therefore discard railway
 vocabulary rather than make the entire roster available.
 
+Short commands do not automatically free space for more hints. In the
+[pinned native decoder](https://github.com/ggml-org/whisper.cpp/blob/96ec4d9823e9d0211944172da35f9f29134af990/src/whisper.cpp),
+`max_prompt_ctx` is capped at half the model text context even if
+`n_max_text_ctx`/`--max-context` is larger. The output `max_tokens` setting does
+not change that cap. With `carry_initial_prompt=false`, our current mode, only
+the last 223 hint tokens enter decoding. Enabling carry does not enlarge it.
+OpenAI's [reference decoder](https://github.com/openai/whisper/blob/main/whisper/decoding.py)
+also truncates previous-text prompts independently of `sample_len`.
+
+Using a larger hint would require modifying and rebuilding the native decoder,
+including its output budget and context-boundary handling. It is not a supported
+runtime setting in the pinned build. A future experiment would need an isolated
+native build and comparisons of command accuracy, silence/noise false positives,
+and latency on both Metal and Vulkan before changing production defaults.
+The current implementation keeps the verified 223-token limit and prioritizes
+roster vocabulary within it; passing more text alone would silently lose earlier
+hints. This research did not change the model, native binary, or decoder settings.
+
 The worker reads the vocabulary from the already verified, cached GGML model once
 at startup and counts with the pinned native tokenizer's byte-wise word splitting
 and longest-token matching. It preserves the complete base railway hint, then
@@ -613,3 +631,25 @@ available, included and omitted. These lists are logged only when a hint is buil
 for changed vocabulary; normal logging does not print the lists. The truncation
 warning labels additional word counts separately from the complete hint's Whisper
 token count. Diagnostics contain vocabulary text, not microphone recordings.
+
+
+### Roster frequency and follow-ups
+
+When available, `ComponentState.road_name_words_count()` supplies engine-name
+word frequencies. Hint packing tries more frequent words first, with alphabetical
+ties, while retaining the complete base hint and the token/byte budgets. Existing
+PyTrain releases fall back to unique roster words. Frequency changes invalidate
+the cached hint; unchanged input does not repeat diagnostics.
+
+Clarification context lasts up to 120 seconds for one follow-up. Coupler requests
+without an explicit owner capture the selected or last controlled engine/train.
+Model clarification retains its unique resolved engine and bounded question
+history. Cancel, clear, host selection changes, and expiry discard the pending
+context; every completed control still receives normal target/schema checks and
+fresh authorization. No previous approval or command is replayed.
+
+“Switch focus,” “change active pane,” and “toggle panel” are local Deck navigation
+requests. They never operate a turnout or send a train command. Switch and route
+controls use the host selection bridge so the operated element stays displayed.
+Voice feedback says “sent” and omits routine physical-execution disclaimers;
+transport receipt and command-echo status retain their distinct meanings.

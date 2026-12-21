@@ -31,15 +31,19 @@ def coupler_side(reply):
     return "rear" if match[1].casefold() == "back" else match[1].casefold()
 
 
-def pending_coupler(command):
+def pending_coupler(command, context=None):
     match = re.fullmatch(
-        r"\s*(?:please )?(?:open|fire|release) (?:the )?coupler (?:on|for) (.+?)[.!?]*\s*",
+        r"\s*(?:please )?(?:open|fire|release) (?:the )?coupler(?: (?:on|for) (.+?))?[.!?]*\s*",
         command,
         re.IGNORECASE | re.DOTALL,
     )
     if match is None:
         return None
     owner = match[1]
+    if owner is None:
+        if context is None:
+            return None
+        owner = f"{context.scope} {context.tmcc_id}"
     # Validate the entire target with the existing literal planner, without
     # borrowing a selected engine or sending a resolver/control request.
     plan = local_control(f"open front coupler on {owner}", None)
@@ -51,4 +55,4 @@ def pending_coupler(command):
         or resolution.get("scope") not in ("engine", "train")
     ):
         raise AIError("Specify one explicit engine/train for the coupler request.")
-    return PendingCoupler(owner, monotonic() + 60.0)
+    return PendingCoupler(owner, monotonic() + 120.0)

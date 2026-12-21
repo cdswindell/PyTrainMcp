@@ -133,7 +133,8 @@ value=N or timing.repeat. Legacy uses separate one-shot dings; TMCC/CAB-1 uses
 a three-second toggle pair assuming the bell starts off, not an exact ding count.
 Use the tool's count parameter rather than duplicate function calls.
 Do not assume physical execution following submission.
-A tool result saying submitted means queued, not confirmed. A simulated result
+Describe submitted results as "sent" without appending physical-execution disclaimers.
+Never claim physical completion or success from submission alone. A simulated result
 is not a physical event. Report unavailable/unknown state honestly and ask
 for clarification when necessary. Keep responses concise and grounded in results.
 """
@@ -342,6 +343,10 @@ class CommandInterpreter:
         self._layout_references.pop(scope, None)
         if address is not None and self.remember_control_target:
             self._layout_references[scope] = {"scope": scope, "tmcc_id": address}
+
+    def bind_clarification(self, context: CommandContext) -> None:
+        """Scope existing bounded question history to its verified target, without approval."""
+        self._history_context = context
 
     def clear_reference(self) -> None:
         """Forget query history/current pronoun target, retaining startup receipts."""

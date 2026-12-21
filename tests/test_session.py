@@ -680,3 +680,62 @@ def test_roster_search_failure_keeps_controls_blocked_after_a_missing_selection(
             await session.close()
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("elapsed,expected", [(110, 737), (121, 88)])
+def test_model_clarification_keeps_resolved_target_and_bounded_history(
+    monkeypatch, elapsed, expected
+):
+    now = [100.0]
+    monkeypatch.setattr("pytrain_mcp.session.monotonic", lambda: now[0])
+
+    async def exercise():
+        provider = ScriptedProvider(
+            ModelTurn(calls=(call("resolve_engine", {"scope": "engine", "tmcc_id": 737}),)),
+            ModelTurn("Which smoke level for engine 737?"),
+            ModelTurn("Please specify the smoke setting."),
+        )
+        async with Client(create_server(roster(), demo=True, write=True)) as client:
+            interpreter = CommandInterpreter(client, provider, write=True, history_turns=6)
+            session = SessionController(interpreter, selection=CommandContext("engine", 88))
+            await session.submit("Adjust the smoke on my Amtrak switcher")
+            now[0] += elapsed
+            await session.submit("High please")
+            instructions, prompt, _ = provider.requests[-1]
+            assert f'"tmcc_id": {expected}' in instructions
+            assert ("Adjust the smoke on my Amtrak switcher" in prompt) == (expected == 737)
+            await session.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "command,scope,address", [("Throw switch 1 out", "switch", 1), ("Fire route 2", "route", 2)]
+)
+def test_layout_controls_commit_display_before_submission(command, scope, address):
+    async def exercise():
+        backend = DemoBackend()
+        displayed = []
+
+        async def select_layout(selected_scope, selected_address):
+            assert not backend.events
+            displayed.append((selected_scope, selected_address))
+
+        async with Client(create_server(backend, demo=True, write=True)) as client:
+            session = SessionController(
+                make_interpreter(client, approve=AsyncMock(return_value=True)),
+                request_selection=AsyncMock(side_effect=lambda context: context),
+                request_layout_selection=select_layout,
+                follow_control_target=True,
+            )
+            response = await session.submit(command)
+            assert not response.error
+            assert displayed == [(scope, address)]
+            writes = [
+                event for event in response.result.executions if not event.invocation.read_only
+            ]
+            assert len(writes) == 1 and writes[0].status == "simulated"
+            assert writes[0].invocation.arguments["tmcc_id"] == address
+            await session.close()
+
+    asyncio.run(exercise())

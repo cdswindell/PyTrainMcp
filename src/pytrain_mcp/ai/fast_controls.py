@@ -400,7 +400,7 @@ class LocalControlSession:
         if self.tool == "halt_layout":
             if outputs[0].output["status"] == "simulated":
                 return ModelTurn("Global HALT simulated. No physical command was sent.")
-            return ModelTurn("Global HALT queued. Physical execution is not confirmed.")
+            return ModelTurn("Global HALT sent.")
         if self.tool in BROADCAST_TOOLS:
             operation = "Shutdown-all" if self.tool == "shutdown_all_engines" else "Stop-all"
             if outputs[0].output["status"] == "simulated":
@@ -408,10 +408,7 @@ class LocalControlSession:
                     f"{operation} broadcast simulated for Legacy and TMCC/CAB-1 engines. "
                     "No physical command was sent."
                 )
-            return ModelTurn(
-                f"{operation} broadcast queued for Legacy and TMCC/CAB-1 engines. "
-                "Physical execution is not confirmed."
-            )
+            return ModelTurn(f"{operation} broadcast sent for Legacy and TMCC/CAB-1 engines. ")
         target = f"{self.args['scope']} {self.args['tmcc_id']}"
         label = (
             "Bell for 3 seconds (assuming initially off)"
@@ -420,4 +417,4 @@ class LocalControlSession:
         )
         if outputs[0].output["status"] == "simulated":
             return ModelTurn(f"{label} simulated for {target}. No physical command was sent.")
-        return ModelTurn(f"{label} queued for {target}. Physical execution is not confirmed.")
+        return ModelTurn(f"{label} sent for {target}.")

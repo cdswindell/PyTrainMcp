@@ -349,3 +349,24 @@ def test_roster_search_capability_is_optional_and_preserves_selection():
         await bridge.close()
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("scope,address", [("switch", 1), ("route", 2)])
+def test_layout_selection_commit_is_not_treated_as_an_external_change(scope, address):
+    async def exercise():
+        monitor = Monitor()
+        cancelled = []
+        bridge = PyCabSelectionBridge(monitor, on_external_selection=lambda: cancelled.append(True))
+        controller = SimpleNamespace(select=AsyncMock(), select_layout=AsyncMock())
+        await bridge.attach(controller)
+        task = asyncio.create_task(bridge.request_layout_selection(scope, address))
+        await monitor.requested.wait()
+        monitor.commit()
+        await task
+        await asyncio.sleep(0)
+        assert monitor.current.scope == scope.upper() and monitor.current.tmcc_id == address
+        assert not cancelled
+        controller.select_layout.assert_not_awaited()
+        await bridge.close()
+
+    asyncio.run(exercise())

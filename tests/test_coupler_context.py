@@ -100,7 +100,7 @@ def test_stale_coupler_reply_never_reaches_model_or_reuses_old_target(change, mo
             elif change == "unrelated":
                 await session.submit("/help")
             elif change == "expired":
-                now[0] = 161.0
+                now[0] = 221.0
             else:
                 await getattr(session, change)()
             if change == "close":
@@ -149,5 +149,19 @@ def test_incomplete_coupler_owner_cannot_store_compound_or_conditioned_actions(c
             assert (await session.submit("Front")).error
             assert not backend.events and not provider.requests
             host.assert_not_called()
+
+    asyncio.run(exercise())
+
+
+def test_coupler_without_owner_captures_selected_engine_for_reply():
+    async def exercise():
+        async with session_fixture() as (session, backend, provider, _):
+            response = await session.submit("Open the coupler")
+            assert response.kind == "help" and "engine 88" in response.text
+            response = await session.submit("Front")
+            assert not response.error
+            assert backend.events[-1]["tmcc_id"] == 88
+            assert backend.events[-1]["action"] == "coupler_front_coupler"
+            assert not provider.requests
 
     asyncio.run(exercise())

@@ -8,6 +8,8 @@ import logging
 import re
 import sys
 import tempfile
+from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
@@ -40,19 +42,31 @@ def speech_text(text):
     return text
 
 
-def roster_hint(base, words, *, warn=True, tokenizer=None):
-    """Use unique words from all road names; cap added context deterministically."""
-    present = {word.casefold() for word in re.findall(r"[\w&/-]+", base)}
-    unique = sorted(
-        {
-            word.casefold().strip(".,;:!?")
-            for word in words
-            if isinstance(word, str)
+def _word_counts(words):
+    counts = Counter()
+    for word, count in words.items() if isinstance(words, Mapping) else ((w, 1) for w in words):
+        if (
+            isinstance(word, str)
             and any(c.isalpha() for c in word)
             and not any(c.isspace() or ord(c) < 32 for c in word)
-        }
+        ):
+            normalized = word.casefold().strip(".,;:!?")
+            counts[normalized] = (
+                counts[normalized] + count
+                if isinstance(words, Mapping) and type(count) is int and count > 0
+                else 1
+            )
+    return counts
+
+
+def roster_hint(base, words, *, warn=True, tokenizer=None):
+    """Pack unique road-name words by frequency, respecting native token and byte budgets."""
+    present = {word.casefold() for word in re.findall(r"[\w&/-]+", base)}
+    counts = _word_counts(words)
+    candidates = sorted(
+        (word for word in counts if word and word not in present),
+        key=lambda word: (-counts[word], word),
     )
-    candidates = [word for word in unique if word and word not in present]
     if tokenizer is not None and tokenizer.count(base) > tokenizer.budget:
         raise AIError("Base railway vocabulary exceeds Whisper's prompt token budget.")
     hint = base
@@ -168,17 +182,20 @@ class LocalWhisperTranscriber:
         if provider is None:
             from pytrain.db.component_state import ComponentState
 
-            provider = getattr(ComponentState, "road_name_words", None)
+            frequencies = getattr(ComponentState, "road_name_words_count", None)
+            unique_words = getattr(ComponentState, "road_name_words", None)
+            if frequencies is not None:
+
+                def provider():
+                    counts = frequencies()
+                    return dict.fromkeys(unique_words(), 1) | counts if unique_words else counts
+            else:
+                provider = unique_words
             if provider is None:
                 raise AIError("Roster vocabulary requires PyTrain/nogpio 2.20.1 or newer.")
-        words = frozenset(
-            word.casefold().strip(".,;:!?")
-            for word in provider()
-            if isinstance(word, str)
-            and any(c.isalpha() for c in word)
-            and not any(c.isspace() or ord(c) < 32 for c in word)
-        )
-        vocabulary = (self._base_hint, words, self._prompt_tokenizer)
+        supplied = provider()
+        words = _word_counts(supplied)
+        vocabulary = (self._base_hint, tuple(sorted(words.items())), self._prompt_tokenizer)
         if vocabulary == self._hint_vocabulary:
             return self.last_hint
         self.last_hint = roster_hint(

@@ -61,11 +61,7 @@ class PreparedControls:
                     else plan.label
                 )
                 labels.append(f"{label} for {scope} {plan.args['tmcc_id']}")
-            ending = (
-                "simulated. No physical command was sent."
-                if simulated
-                else "queued in order. Physical execution is not confirmed."
-            )
+            ending = "simulated. No physical command was sent." if simulated else "sent in order."
             return ModelTurn("; ".join(labels) + " " + ending)
         if self.pending is not None:
             if len(outputs) != 1:
