@@ -659,3 +659,8 @@ Numeric model plurals such as `E8s`, `E8's`, and `E8’s` use generic live-roste
 matching. When a plural needs normalization, the GUI receives the matched singular
 filter. This is a browse operation: it neither selects a guessed engine nor sends
 controls, and it does not maintain an engine-model whitelist.
+
+
+New native installations require PyTrain/nogpio 2.20.2 or newer, which supplies
+`road_name_words_count()`. Older manually supplied runtimes can still use the
+unique-word fallback, but normal package/source requirements install the new API.

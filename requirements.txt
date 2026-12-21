@@ -6,4 +6,4 @@ anyio>=4.9,<5
 jsonschema>=4.20,<5
 openai>=2,<3
 python-dotenv>=1,<2
-pytrain-ogr-nogpio>=2.20.1,<4
+pytrain-ogr-nogpio>=2.20.2,<4
