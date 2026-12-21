@@ -556,7 +556,8 @@ create a pending action or submit an otherwise valid prefix.
 
 Roster vocabulary truncation warnings appear once per unchanged vocabulary in each
 voice worker. They return when the normalized roster vocabulary changes, including
-changes to words beyond the hint limit. The 64-word and 2 KB limits are unchanged.
+changes to words beyond the hint limit. The 2 KB transport limit remains; the
+fixed 64-word limit is replaced by token-aware packing during local voice startup.
 Successful HTTPX request messages are hidden during normal logging and visible
 when the host enables debug logging. Failed HTTP requests and warnings remain
 visible. These logging settings do not change local transcription or cloud text
@@ -566,5 +567,21 @@ The pinned whisper.cpp implementation budgets half of small.en's 448-token text
 context for prompt history. Its previous-text marker leaves at most 223 hint
 tokens; oversized hints retain the last tokens. Bytes and words are not token
 counts. Raising the roster word/byte limits alone can therefore discard railway
-vocabulary rather than make the entire roster available. A future expansion must
-pack against the model tokenizer's budget and preserve the base command vocabulary.
+vocabulary rather than make the entire roster available.
+
+The worker reads the vocabulary from the already verified, cached GGML model once
+at startup and counts with the pinned native tokenizer's byte-wise word splitting
+and longest-token matching. It preserves the complete base railway hint, then
+packs normalized unique roster words in deterministic order within both the
+223-token budget and 2 KB transport limit. Words that do not fit are skipped so
+later shorter words can still be included. There is no fixed word-count cap;
+more than 64 words can be used when their token cost permits. Unchanged vocabulary
+reuses the packed hint. An oversized base hint produces a clear startup error
+rather than silently losing command vocabulary. No retraining, model download,
+extra native process, or new package dependency is required for packing.
+
+Packing includes vocabulary hints, not recognition guarantees. Some roster words
+may still not fit; truncation warnings report the number included. Local counting
+was checked against the pinned C++ tokenizer using 109 prompts including digits,
+railway terms, punctuation, whitespace and Unicode. Recognition accuracy still
+needs microphone testing on Mac and Deck.

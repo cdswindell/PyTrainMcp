@@ -17,6 +17,7 @@ from .native import _run_daemon
 from .speech_models import GGML_SMALL_EN, invalid_files
 from .voice import _validate_wav, _wav
 from .whisper_local import Server, check_binary, read_prompt
+from .whisper_prompt import WhisperPromptTokenizer
 
 log = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ def speech_text(text):
     return text
 
 
-def roster_hint(base, words, *, warn=True):
+def roster_hint(base, words, *, warn=True, tokenizer=None):
     """Use unique words from all road names; cap added context deterministically."""
     present = {word.casefold() for word in re.findall(r"[\w&/-]+", base)}
     unique = sorted(
@@ -52,12 +53,17 @@ def roster_hint(base, words, *, warn=True):
         }
     )
     candidates = [word for word in unique if word and word not in present]
+    if tokenizer is not None and tokenizer.count(base) > tokenizer.budget:
+        raise AIError("Base railway vocabulary exceeds Whisper's prompt token budget.")
     hint = base
     used = 0
-    for word in candidates[:64]:
-        addition = ("\nRoster vocabulary: " if used == 0 else ", ") + word
+    for word in candidates if tokenizer is not None else candidates[:64]:
+        separator = ", " if tokenizer is None else " "
+        addition = ("\nRoster vocabulary: " if used == 0 else separator) + word
         if len((hint + addition).encode("utf-8")) > 2048:
-            break
+            continue
+        if tokenizer is not None and tokenizer.count(hint + addition) > tokenizer.budget:
+            continue
         hint += addition
         used += 1
     if warn and used < len(candidates):
@@ -126,6 +132,7 @@ class LocalWhisperTranscriber:
         self._base_hint = ""
         self.last_hint = ""
         self._hint_vocabulary = None
+        self._prompt_tokenizer = None
         self.config = config
         self._closing = Event()
         self._folder = None
@@ -134,7 +141,7 @@ class LocalWhisperTranscriber:
 
     def _hint(self):
         if not self.config.roster_vocabulary:
-            self.last_hint = self._base_hint
+            self.last_hint = roster_hint(self._base_hint, (), tokenizer=self._prompt_tokenizer)
             return self.last_hint
         provider = self._words_provider
         if provider is None:
@@ -150,9 +157,14 @@ class LocalWhisperTranscriber:
             and any(c.isalpha() for c in word)
             and not any(c.isspace() or ord(c) < 32 for c in word)
         )
-        vocabulary = (self._base_hint, words)
+        vocabulary = (self._base_hint, words, self._prompt_tokenizer)
+        if vocabulary == self._hint_vocabulary:
+            return self.last_hint
         self.last_hint = roster_hint(
-            self._base_hint, words, warn=vocabulary != self._hint_vocabulary
+            self._base_hint,
+            words,
+            warn=vocabulary != self._hint_vocabulary,
+            tokenizer=self._prompt_tokenizer,
         )
         self._hint_vocabulary = vocabulary
         return self.last_hint
@@ -169,6 +181,9 @@ class LocalWhisperTranscriber:
                 raise AIError("Unsupported whisper.cpp revision; use the pinned voice build.")
             if build.get("gpu_backend", "Vulkan").casefold() != self.config.backend:
                 raise AIError("Native speech build does not match the configured backend.")
+            self._prompt_tokenizer = WhisperPromptTokenizer(
+                self.config.model_dir / GGML_SMALL_EN.weights_file
+            )
             self._base_hint = read_prompt(self.config.vocabulary_file)
             hint = self._hint()
             if self._closing.is_set():
