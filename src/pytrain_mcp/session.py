@@ -299,7 +299,7 @@ class SessionController:
         layout_scope = LAYOUT_TOOLS.get(invocation.name)
         if (
             self._follow_control_target
-            and layout_scope in ("switch", "route")
+            and layout_scope in ("switch", "route", "accessory")
             and self._request_layout_selection is not None
         ):
             try:

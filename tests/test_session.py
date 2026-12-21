@@ -710,7 +710,12 @@ def test_model_clarification_keeps_resolved_target_and_bounded_history(
 
 
 @pytest.mark.parametrize(
-    "command,scope,address", [("Throw switch 1 out", "switch", 1), ("Fire route 2", "route", 2)]
+    "command,scope,address",
+    [
+        ("Throw switch 1 out", "switch", 1),
+        ("Fire route 2", "route", 2),
+        ("Turn aux one on accessory 3", "accessory", 3),
+    ],
 )
 def test_layout_controls_commit_display_before_submission(command, scope, address):
     async def exercise():
@@ -736,6 +741,32 @@ def test_layout_controls_commit_display_before_submission(command, scope, addres
             ]
             assert len(writes) == 1 and writes[0].status == "simulated"
             assert writes[0].invocation.arguments["tmcc_id"] == address
+            await session.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["Throw switch 1 out", "Fire route 2", "Turn aux one on accessory 3"],
+)
+def test_rejected_layout_display_commit_blocks_control(command):
+    async def exercise():
+        backend = DemoBackend()
+        approve = AsyncMock(return_value=True)
+        select_layout = AsyncMock(side_effect=AIError("Destination has unsaved changes"))
+        async with Client(create_server(backend, demo=True, write=True)) as client:
+            session = SessionController(
+                make_interpreter(client, approve=approve),
+                request_selection=AsyncMock(side_effect=lambda context: context),
+                request_layout_selection=select_layout,
+                follow_control_target=True,
+            )
+            response = await session.submit(command)
+            assert response.error
+            select_layout.assert_awaited_once()
+            approve.assert_not_awaited()
+            assert not backend.events
             await session.close()
 
     asyncio.run(exercise())

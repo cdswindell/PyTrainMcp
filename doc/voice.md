@@ -655,8 +655,15 @@ context; every completed control still receives normal target/schema checks and
 fresh authorization. No previous approval or command is replayed.
 
 “Switch focus,” “change active pane,” and “toggle panel” are local Deck navigation
-requests. They never operate a turnout or send a train command. Switch and route
-controls use the host selection bridge so the operated element stays displayed.
+requests. They never operate a turnout or send a train command. Switch, route,
+and accessory controls use the host selection bridge so the operated element
+stays displayed. On Deck, an exact engine/train/switch/route/accessory target
+already displayed in either pane takes priority. Otherwise an open switch,
+route, or accessory pane is reused; without a matching pane, the focused pane
+receives the target. Focus follows the chosen pane without replacing the other
+pane. Unsaved edits refuse the display change and prevent the control from
+being sent. Automatic focus during that commit does not cancel its own command;
+manual focus changes still cancel pending work. L4/R4 remain push-to-talk.
 Voice feedback says “sent” and omits routine physical-execution disclaimers;
 transport receipt and command-echo status retain their distinct meanings.
 

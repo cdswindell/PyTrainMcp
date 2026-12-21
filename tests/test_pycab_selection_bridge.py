@@ -4,7 +4,7 @@ import asyncio
 from concurrent.futures import Future
 from dataclasses import dataclass
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from mcp import Client
@@ -351,7 +351,7 @@ def test_roster_search_capability_is_optional_and_preserves_selection():
     asyncio.run(exercise())
 
 
-@pytest.mark.parametrize("scope,address", [("switch", 1), ("route", 2)])
+@pytest.mark.parametrize("scope,address", [("switch", 1), ("route", 2), ("accessory", 3)])
 def test_layout_selection_commit_is_not_treated_as_an_external_change(scope, address):
     async def exercise():
         monitor = Monitor()
@@ -364,9 +364,33 @@ def test_layout_selection_commit_is_not_treated_as_an_external_change(scope, add
         monitor.commit()
         await task
         await asyncio.sleep(0)
-        assert monitor.current.scope == scope.upper() and monitor.current.tmcc_id == address
+        assert monitor.current.scope == ("ACC" if scope == "accessory" else scope.upper())
+        assert monitor.current.tmcc_id == address
         assert not cancelled
         controller.select_layout.assert_not_awaited()
+        await bridge.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("scope,address", [("switch", 1), ("route", 2), ("accessory", 3)])
+def test_layout_commit_rejects_an_unexpected_target_and_detects_external_changes(scope, address):
+    async def exercise():
+        monitor = Monitor()
+        external = Mock()
+        bridge = PyCabSelectionBridge(monitor, on_external_selection=external)
+        controller = SimpleNamespace(select=AsyncMock(), select_layout=AsyncMock())
+        await bridge.attach(controller)
+        task = asyncio.create_task(bridge.request_layout_selection(scope, address))
+        await monitor.requested.wait()
+        future, requested_scope, _ = monitor.pending
+        monitor.publish(requested_scope, address + 1)
+        future.set_result(monitor.current)
+        with pytest.raises(AIError, match="did not commit"):
+            await task
+        await asyncio.sleep(0)
+        external.assert_called_once_with()
+        controller.select_layout.assert_awaited_once_with(scope, address + 1, origin="gui")
         await bridge.close()
 
     asyncio.run(exercise())

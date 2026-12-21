@@ -21,7 +21,11 @@ def _context(snapshot):
 
 def _layout_key(snapshot):
     scope = str(getattr(snapshot.scope, "name", snapshot.scope)).casefold()
-    return (scope, snapshot.tmcc_id) if scope in ("switch", "route") else None
+    scope = "accessory" if scope == "acc" else scope
+    address = snapshot.tmcc_id
+    if scope in ("switch", "route", "accessory") and type(address) is int and 1 <= address <= 99:
+        return scope, address
+    return None
 
 
 class PyCabSelectionBridge:
@@ -121,10 +125,12 @@ class PyCabSelectionBridge:
             raise AIError("PyCab layout selection is unavailable.")
         try:
             self._expected = (scope, address)
-            self._pending = self.monitor.request_selection(scope.upper(), address)
+            self._pending = self.monitor.request_selection(
+                "ACC" if scope == "accessory" else scope.upper(), address
+            )
             committed = await asyncio.wrap_future(self._pending)
             if self._closed or _layout_key(committed) != (scope, address):
-                raise AIError("PyCab did not commit the requested switch/route.")
+                raise AIError("PyCab did not commit the requested switch/route/accessory.")
             self._revision = max(self._revision, committed.revision)
         finally:
             if self._pending is not None and not self._pending.done():
