@@ -454,6 +454,43 @@ class CommandInterpreter:
         ):
             self._history.pop(0)
 
+    async def resolve_roster_query(self, *, query: str, scope: str) -> str | None:
+        """Verify a browse term without selecting, narrowing by history, or changing references."""
+        async with self._lock:
+            invocation = self._validate(
+                ToolCall(
+                    "host-roster-search",
+                    "resolve_engine",
+                    json.dumps({"query": query, "tmcc_id": None, "scope": scope}),
+                ),
+                await self._discover(),
+            )
+            try:
+                result = await asyncio.wait_for(
+                    self.services.call_tool(invocation.name, invocation.arguments),
+                    self.tool_timeout,
+                )
+                if result.is_error or not isinstance(result.structured_content, dict):
+                    raise AIError("Could not look up the roster.")
+                data = result.structured_content
+                rows = data.get("candidates", [])
+                if not isinstance(rows, list):
+                    raise AIError("Invalid roster lookup response.")
+                if not any(
+                    isinstance(row, dict)
+                    and row.get("scope") == scope
+                    and type(row.get("tmcc_id")) is int
+                    and 1 <= row["tmcc_id"] <= 9999
+                    for row in rows
+                ):
+                    return None
+                matched = data.get("matched_query")
+                return matched if isinstance(matched, str) and matched.strip() else query
+            except AIError:
+                raise
+            except Exception:
+                raise AIError("Could not look up the roster.") from None
+
     async def resolve_selection(
         self, *, query=None, tmcc_id=None, scope="engine"
     ) -> CommandContext:

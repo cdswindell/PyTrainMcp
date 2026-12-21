@@ -585,3 +585,15 @@ may still not fit; truncation warnings report the number included. Local countin
 was checked against the pinned C++ tokenizer using 109 prompts including digits,
 railway terms, punctuation, whitespace and Unicode. Recognition accuracy still
 needs microphone testing on Mac and Deck.
+
+
+Named roster browsing does not use a list of engine model types. With a GUI roster
+host, shorthand such as "show my Amtrak E8", "show my Camelback", or "find my
+Evening Express" is checked against live engine/train identities. A verified
+match opens the filtered roster, including ambiguous matches for manual choice.
+A roster-backed plural fallback can use the singular search term. Browsing does
+not select a row, change the active control target, or clear a failed-selection
+guard. Ordinary questions and unmatched shorthand retain the model path. Explicit
+requests such as "show my Strasburg engines" can still show an empty roster if
+the transcript contains a misspelling; no fuzzy control target is inferred.
+The terminal retains its existing query behavior without a GUI roster host.

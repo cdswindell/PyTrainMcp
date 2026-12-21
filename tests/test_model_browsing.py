@@ -30,7 +30,10 @@ from pytrain_mcp.session import SessionController, roster_search_request, select
     ],
 )
 def test_model_browse_short_forms_have_literal_canonical_queries(phrase, query):
-    assert roster_search_request(phrase) == {"scope": "engine", "query": query}
+    assert roster_search_request(phrase, allow_shorthand=True) == {
+        "scope": "engine",
+        "query": query,
+    }
 
 
 @pytest.mark.parametrize(
@@ -89,7 +92,9 @@ def test_model_browse_calls_host_roster_without_selection_provider_or_controls()
             assert response.kind == "roster" and not response.error
             assert session.state.selection == CommandContext("engine", 737)
             browse.assert_awaited_once_with("engine", "GP35")
-            dispatch.assert_not_called()
+            dispatch.assert_awaited_once_with(
+                "resolve_engine", {"query": "GP35", "tmcc_id": None, "scope": "engine"}
+            )
             assert not provider.requests and not backend.events
             await session.close()
 

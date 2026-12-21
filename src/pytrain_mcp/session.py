@@ -97,7 +97,7 @@ def selection_request(command):
     return {"query": canonical_model_query(target), "scope": scope}
 
 
-def roster_search_request(command):
+def roster_search_request(command, *, allow_shorthand=False):
     """Browse named engine/train rows without changing the selected control target."""
     match = re.fullmatch(
         r"\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
@@ -108,7 +108,7 @@ def roster_search_request(command):
     )
     if match:
         query, noun = match.groups()
-    else:
+    elif allow_shorthand:
         shorthand = re.fullmatch(
             r"\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
             r"(?:show|list|find)\s+(?:(?:all\s+)?(?:my|the)\s+|all\s+)?"
@@ -119,10 +119,9 @@ def roster_search_request(command):
         if shorthand is None:
             return None
         query = canonical_model_query(shorthand.group(1))
-        # A model at the end makes this an engine-roster browse, not arbitrary show text.
-        if re.fullmatch(r"(?:[\w '’.-]+ )?gp[0-9]{1,4}", query, re.IGNORECASE) is None:
-            return None
         noun = "engines"
+    else:
+        return None
     if re.search(
         r"\b(?:and|then|if|unless|except|not|never|but|or)\b|[;\r\n]", query, re.IGNORECASE
     ):
@@ -445,6 +444,21 @@ class SessionController:
         if navigation and text == "/help":
             return SessionResponse("help", SESSION_HELP)
         browse = roster_search_request(command)
+        if browse is None and self._request_roster_search is not None:
+            shorthand = roster_search_request(command, allow_shorthand=True)
+            if shorthand is not None:
+                try:
+                    for scope in ("engine", "train"):
+                        query = await self.interpreter.resolve_roster_query(
+                            query=shorthand["query"], scope=scope
+                        )
+                        if query is not None:
+                            browse = {"scope": scope, "query": query}
+                            break
+                except AIError:
+                    return SessionResponse(
+                        "error", "Could not look up the roster. Selection did not change.", True
+                    )
         if browse is not None and self._request_roster_search is not None:
             scope, query = browse["scope"], browse["query"]
             try:
