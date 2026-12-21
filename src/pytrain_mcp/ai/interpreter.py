@@ -18,6 +18,7 @@ from jsonschema import Draft202012Validator
 from ..feedback import command_feedback
 from ..identity import normalize_bt_id, resolve_identity
 from ..interfaces import CommandServices
+from ..roster_browsing import roster_filter_suggestion
 from .fast_alexa import alexa_read_session
 from .fast_controls import (
     broadcast_shutdown_arguments,
@@ -468,7 +469,9 @@ class CommandInterpreter:
         match = await self.resolve_roster_match(query=query, scope=scope)
         return match.query if match is not None else None
 
-    async def resolve_roster_match(self, *, query: str, scope: str) -> RosterMatch | None:
+    async def resolve_roster_match(
+        self, *, query: str, scope: str, allow_spelling=True
+    ) -> RosterMatch | None:
         """Read live candidates and a unique target without using control history."""
         async with self._lock:
             specs = await self._discover()
@@ -520,6 +523,35 @@ class CommandInterpreter:
                         for row in rows
                     ):
                         data, query = alternative, expanded
+                suggested = False
+                if not data.get("candidates"):
+                    # Name recovery is confined to browsing. Never alter resolve_engine
+                    # or feed a suggested spelling into physical-control resolution.
+                    tool = "list_trains" if scope == "train" else "list_engines"
+                    if tool in specs:
+                        invocation = self._validate(
+                            ToolCall("host-roster-names", tool, "{}"), specs
+                        )
+                        result = await asyncio.wait_for(
+                            self.services.call_tool(invocation.name, invocation.arguments),
+                            self.tool_timeout,
+                        )
+                        if result.is_error or not isinstance(result.structured_content, dict):
+                            raise AIError("Could not read the roster names.")
+                        rows = result.structured_content.get("components")
+                        if not isinstance(rows, list):
+                            raise AIError("Invalid roster names response.")
+                        scoped = [
+                            row
+                            for row in rows
+                            if isinstance(row, dict) and row.get("scope") == scope
+                        ]
+                        alternative = roster_filter_suggestion(
+                            query, scoped, allow_spelling=allow_spelling
+                        )
+                        if alternative is not None:
+                            query, suggested = alternative
+                            data = await lookup(query)
                 matched = data.get("matched_query")
                 filter_query = matched if isinstance(matched, str) and matched.strip() else query
                 if data.get("match_mode") == "plural_roster_search":
@@ -540,7 +572,7 @@ class CommandInterpreter:
                     for row in rows
                 ):
                     return None
-                selected = data.get("selected")
+                selected = None if suggested else data.get("selected")
                 context = None
                 if selected is not None:
                     if not isinstance(selected, dict):
@@ -552,7 +584,7 @@ class CommandInterpreter:
                         if isinstance(row, dict)
                     ):
                         raise AIError("Roster selection did not match the live candidates.")
-                return RosterMatch(filter_query, context)
+                return RosterMatch(filter_query, context, suggested)
             except AIError:
                 raise
             except Exception:

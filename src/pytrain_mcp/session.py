@@ -77,7 +77,9 @@ def roster_target_query(target, *, scope="engine"):
     """Separate equipment category words from a named roster search."""
     if re.search(r"\btrains?\b", target, re.IGNORECASE):
         scope = "train"
-    query = re.sub(r"\b(?:engines?|locomotives?|trains?)\b", " ", target, flags=re.IGNORECASE)
+    query = re.sub(
+        r"\b(?:engines?|locomotives?|trains?|equipment)\b", " ", target, flags=re.IGNORECASE
+    )
     return {"scope": scope, "query": canonical_model_query(" ".join(query.split()))}
 
 
@@ -109,12 +111,12 @@ def selection_request(command):
     return result
 
 
-def roster_search_request(command, *, allow_shorthand=False):
+def roster_search_request(command, *, allow_shorthand=False, allow_name_conjunction=False):
     """Parse named engine/train display requests without assuming a match count."""
     match = re.fullmatch(
         r"\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
         r"(?:show|list|find)\s+(?:me\s+)?(?:(?:all\s+)?(?:my|the)\s+|all\s+)?"
-        r"(.+?)\s+(engines?|locomotives?|trains?)[.!?]*\s*",
+        r"(.+?)\s+(engines?|locomotives?|trains?|equipment)[.!?]*\s*",
         command,
         re.IGNORECASE,
     )
@@ -134,9 +136,9 @@ def roster_search_request(command, *, allow_shorthand=False):
         noun = "engines"
     else:
         return None
-    if re.search(
-        r"\b(?:and|then|if|unless|except|not|never|but|or)\b|[;\r\n]", query, re.IGNORECASE
-    ):
+    if re.search(r"\b(?:then|if|unless|except|not|never|but|or)\b|[;\r\n]", query, re.IGNORECASE):
+        return None
+    if not allow_name_conjunction and re.search(r"\band\b", query, re.IGNORECASE):
         return None
     # ASR often writes numeric model plurals with a possessive apostrophe.
     # Keep this normalization in browse requests, never physical-control targets.
@@ -437,6 +439,10 @@ class SessionController:
                 raise AIError("The displayed selection did not match the requested engine/train.")
         self._commit_selection(context, origin="command")
 
+    async def _offer_roster_search(self, scope, query):
+        match = await self.interpreter.resolve_roster_match(query=query, scope=scope)
+        await self._request_roster_search(scope, match.query if match else query)
+
     async def _handle(self, command, navigation):
         if not isinstance(command, str) or not command.strip() or len(command) > 4000:
             return SessionResponse("error", "Enter a command of 1–4000 characters.", True)
@@ -465,6 +471,22 @@ class SessionController:
                 )
                 if display != text and roster_search_request(display) is not None:
                     text = display
+        suspected_display = None
+        if not navigation:
+            # A second ASR error can replace the possessive in the known show/joe
+            # prefix. Do not rewrite arbitrary input: require a live roster below.
+            recovered = re.sub(
+                r"^(?:joe\s+(?:my|mike)|show\s+mike|(?:show|joe|go)(?:my|mai))\s+",
+                "Show my ",
+                text,
+                count=1,
+                flags=re.IGNORECASE,
+            )
+            if recovered != text and (
+                re.match(r"^joe\s+my\b", text, re.IGNORECASE) is None
+                or roster_search_request(recovered, allow_name_conjunction=True) is not None
+            ):
+                suspected_display = recovered
         clarification = self._clarification
         self._clarification = None
         clarification_context = (
@@ -506,6 +528,7 @@ class SessionController:
         if navigation and text == "/help":
             return SessionResponse("help", SESSION_HELP)
         browse_match = None
+        prefix_recovered = False
         browse = roster_search_request(command)
         if browse is not None and self._request_roster_search is not None:
             try:
@@ -517,16 +540,22 @@ class SessionController:
             if browse_match is not None:
                 browse["query"] = browse_match.query
         if browse is None and self._request_roster_search is not None:
-            shorthand = roster_search_request(command, allow_shorthand=True)
+            shorthand = roster_search_request(
+                command, allow_shorthand=True, allow_name_conjunction=True
+            )
             if shorthand is not None:
                 try:
                     explicit_scope = re.search(
-                        r"\b(?:engines?|locomotives?|trains?)\b", command, re.IGNORECASE
+                        r"\b(?:engines?|locomotives?|trains?|equipment)\b", command, re.IGNORECASE
                     )
                     scopes = (shorthand["scope"],) if explicit_scope else ("engine", "train")
                     for scope in scopes:
                         browse_match = await self.interpreter.resolve_roster_match(
-                            query=shorthand["query"], scope=scope
+                            query=shorthand["query"],
+                            scope=scope,
+                            allow_spelling=not bool(
+                                re.search(r"\band\b", shorthand["query"], re.IGNORECASE)
+                            ),
                         )
                         if browse_match is not None:
                             browse = {"scope": scope, "query": browse_match.query}
@@ -535,8 +564,45 @@ class SessionController:
                     return SessionResponse(
                         "error", "Could not look up the roster. Selection did not change.", True
                     )
+        if (
+            (browse is None or browse_match is None)
+            and suspected_display is not None
+            and self._request_roster_search is not None
+        ):
+            candidate = roster_search_request(
+                suspected_display, allow_shorthand=True, allow_name_conjunction=True
+            )
+            if candidate is not None:
+                try:
+                    for scope in (
+                        (candidate["scope"],)
+                        if re.search(
+                            r"\b(?:engines?|locomotives?|trains?|equipment)\b",
+                            suspected_display,
+                            re.IGNORECASE,
+                        )
+                        else ("engine", "train")
+                    ):
+                        match = await self.interpreter.resolve_roster_match(
+                            **dict(candidate, scope=scope)
+                        )
+                        if match is not None:
+                            prefix_recovered = True
+                            browse, browse_match = (
+                                dict(candidate, scope=scope, query=match.query),
+                                match,
+                            )
+                            break
+                except AIError:
+                    return SessionResponse(
+                        "error", "Could not look up the roster. Selection did not change.", True
+                    )
         if browse is not None and self._request_roster_search is not None:
             scope, query = browse["scope"], browse["query"]
+            uncertain = prefix_recovered or bool(browse_match and browse_match.suggested)
+            if uncertain:
+                self._selection_failed = True
+                self.interpreter.clear_reference()
             show = re.match(
                 r"\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?show\b",
                 command,
@@ -544,6 +610,7 @@ class SessionController:
             )
             if (
                 show
+                and not uncertain
                 and self._request_selection is not None
                 and browse_match is not None
                 and browse_match.selection is not None
@@ -563,10 +630,13 @@ class SessionController:
                 return SessionResponse(
                     "error", "Could not open the roster. Selection did not change.", True
                 )
-            return SessionResponse(
-                "roster",
-                f"Showing the {scope} roster for {query}. Choose a row to select an engine/train.",
+            message = (
+                f"Possible roster match: {query}."
+                if uncertain
+                else f"Showing the {scope} roster for {query}."
             )
+            return SessionResponse("roster", message + " Choose a row to select an engine/train.")
+
         selection = None
         try:
             selection = selection_request(command)
@@ -577,7 +647,7 @@ class SessionController:
             self._selection_failed = True
             if isinstance(exc, UnresolvedSelection) and self._request_roster_search is not None:
                 try:
-                    await self._request_roster_search(exc.scope, exc.query)
+                    await self._offer_roster_search(exc.scope, exc.query)
                 except Exception:
                     log.warning("Could not open the host roster search.")
             if self._request_selection is None:
@@ -663,7 +733,7 @@ class SessionController:
                 self.interpreter.clear_reference()
                 if isinstance(exc, UnresolvedSelection) and self._request_roster_search is not None:
                     try:
-                        await self._request_roster_search(exc.scope, exc.query)
+                        await self._offer_roster_search(exc.scope, exc.query)
                     except Exception:
                         log.warning("Could not open the host roster search.")
                 return SessionResponse(

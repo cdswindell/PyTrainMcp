@@ -55,6 +55,7 @@ class RosterMatch:
 
     query: str
     selection: CommandContext | None = None
+    suggested: bool = False
 
 
 @dataclass(frozen=True)

@@ -693,3 +693,31 @@ for every command family and for both local/model paths. Terminal and voice UIs
 say “sent” instead of “queued,” and omit routine physical-execution disclaimers.
 Read-only answers, transport receipt statuses, failures and command-echo status
 retain their meanings; presentation wording does not establish physical completion.
+
+
+### Roster browsing recovery
+
+“Show my Delaware and Hudson equipment” uses the shared roster display flow.
+Equipment is an engine category word, like engine/locomotive; explicit train
+requests keep train scope. A conjunction inside a name must match a complete
+live name span before the request is treated as browsing. The matching filter
+retains the roster's literal `&` or `and` spelling. Compound commands and
+negations retain their existing interpretation path.
+
+When an engine/train display query has no literal match, the host may offer one
+uniquely best spelling or bounded phonetic match from current roster names.
+This also handles a recognizer splitting a name into multiple alphabetic words.
+There is no railroad/model alias list. Numbers and model digits are never
+repaired; literal names take priority and tied alternatives are not guessed.
+Ordinary state questions keep their existing interpretation.
+
+Suggested names open the roster for a manual choice, even for one engine.
+They do not change the operating target or clear a failed-selection guard.
+Target-free controls remain blocked until a real successful selection. The
+physical-control resolver is unchanged and never uses spelling suggestions.
+
+Voice-only recovery also recognizes bounded damaged/fused display prefixes,
+such as “Joe Mike …,” only when the remaining words match the live roster.
+It offers a roster choice and retains the original Heard transcript. Typed
+chat is not rewritten. This is application recovery after transcription; it
+does not retrain Whisper or increase its 223-token prompt allowance.
