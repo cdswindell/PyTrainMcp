@@ -102,7 +102,7 @@ def roster_search_request(command, *, allow_shorthand=False):
     """Browse named engine/train rows without changing the selected control target."""
     match = re.fullmatch(
         r"\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
-        r"(?:show|list|find)\s+(?:(?:all\s+)?(?:my|the)\s+|all\s+)?"
+        r"(?:show|list|find)\s+(?:me\s+)?(?:(?:all\s+)?(?:my|the)\s+|all\s+)?"
         r"(.+?)\s+(engines|locomotives|trains)[.!?]*\s*",
         command,
         re.IGNORECASE,
@@ -112,7 +112,7 @@ def roster_search_request(command, *, allow_shorthand=False):
     elif allow_shorthand:
         shorthand = re.fullmatch(
             r"\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
-            r"(?:show|list|find)\s+(?:(?:all\s+)?(?:my|the)\s+|all\s+)?"
+            r"(?:show|list|find)\s+(?:me\s+)?(?:(?:all\s+)?(?:my|the)\s+|all\s+)?"
             r"(.+?)[.!?]*\s*",
             command,
             re.IGNORECASE,
@@ -127,6 +127,9 @@ def roster_search_request(command, *, allow_shorthand=False):
         r"\b(?:and|then|if|unless|except|not|never|but|or)\b|[;\r\n]", query, re.IGNORECASE
     ):
         return None
+    # ASR often writes numeric model plurals with a possessive apostrophe.
+    # Keep this normalization in browse requests, never physical-control targets.
+    query = re.sub(r"\b([\w-]*[0-9][\w-]*)['’]s\b", r"\1s", query, flags=re.IGNORECASE)
     return {
         "scope": "train" if noun.casefold() == "trains" else "engine",
         "query": canonical_model_query(query.strip()),
@@ -475,6 +478,15 @@ class SessionController:
         if navigation and text == "/help":
             return SessionResponse("help", SESSION_HELP)
         browse = roster_search_request(command)
+        if browse is not None and self._request_roster_search is not None:
+            try:
+                matched = await self.interpreter.resolve_roster_query(**browse)
+            except AIError:
+                return SessionResponse(
+                    "error", "Could not look up the roster. Selection did not change.", True
+                )
+            if matched is not None:
+                browse["query"] = matched
         if browse is None and self._request_roster_search is not None:
             shorthand = roster_search_request(command, allow_shorthand=True)
             if shorthand is not None:

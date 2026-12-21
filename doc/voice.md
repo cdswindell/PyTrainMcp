@@ -653,3 +653,9 @@ requests. They never operate a turnout or send a train command. Switch and route
 controls use the host selection bridge so the operated element stays displayed.
 Voice feedback says “sent” and omits routine physical-execution disclaimers;
 transport receipt and command-echo status retain their distinct meanings.
+
+Roster browsing accepts “show me my …” as well as show/list/find requests.
+Numeric model plurals such as `E8s`, `E8's`, and `E8’s` use generic live-roster
+matching. When a plural needs normalization, the GUI receives the matched singular
+filter. This is a browse operation: it neither selects a guessed engine nor sends
+controls, and it does not maintain an engine-model whitelist.

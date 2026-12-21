@@ -189,3 +189,31 @@ def test_failed_roster_lookup_preserves_selection_without_model_or_ui_fallback()
             await controller.close()
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("name", ["E8", "F3", "GP35", "ZX9000"])
+@pytest.mark.parametrize("suffix", ["s", "'s", "’s"])
+@pytest.mark.parametrize("noun", ["", " engines"])
+def test_show_me_numeric_model_plurals_opens_matching_roster_rows(name, suffix, noun):
+    async def exercise():
+        backend = roster()
+        backend._rows["engine"] = [
+            {"scope": "engine", "tmcc_id": address, "road_name": "Example " + name}
+            for address in (200, 201)
+        ]
+        search = AsyncMock()
+        provider = ScriptedProvider()
+        async with Client(create_server(backend, demo=True, write=True)) as client:
+            controller = SessionController(
+                CommandInterpreter(client, provider, fast_controls=True),
+                selection=CommandContext("engine", 737),
+                request_roster_search=search,
+            )
+            response = await controller.submit("Show me my " + name + suffix + noun)
+            assert response.kind == "roster" and not response.error
+            search.assert_awaited_once_with("engine", name)
+            assert controller.state.selection == CommandContext("engine", 737)
+            assert not provider.requests and not backend.events
+            await controller.close()
+
+    asyncio.run(exercise())

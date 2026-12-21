@@ -155,7 +155,7 @@ def resolve_identity(
         matched_query = next((match for _, match in spaced if match is not None), None)
     if (
         not matches
-        and len(term) > 3
+        and len(term) > 2
         and term.endswith("s")
         and not term.endswith(("ss", "'s", "’s"))
     ):
