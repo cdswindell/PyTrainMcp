@@ -73,6 +73,14 @@ def echo_request(text: str) -> bool | None:
     return None
 
 
+def roster_target_query(target, *, scope="engine"):
+    """Separate equipment category words from a named roster search."""
+    if re.search(r"\btrains?\b", target, re.IGNORECASE):
+        scope = "train"
+    query = re.sub(r"\b(?:engines?|locomotives?|trains?)\b", " ", target, flags=re.IGNORECASE)
+    return {"scope": scope, "query": canonical_model_query(" ".join(query.split()))}
+
+
 def selection_request(command):
     match = re.fullmatch(
         r"\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
@@ -84,18 +92,21 @@ def selection_request(command):
         return None
     target = re.sub(r"^(?:the|my)\s+", "", match.group(1), flags=re.IGNORECASE).strip()
     exact = re.fullmatch(
-        r"(engine|train)\s+(?:(?:TMCC(?: ID)?|number)\s+)?#?(.+)", target, re.IGNORECASE
+        r"(engine|locomotive|train)\s+(?:(?:TMCC(?: ID)?|number)\s+)?#?(.+)", target, re.IGNORECASE
     )
     if exact:
         address = address_value(exact.group(2))
         if address is not None and 1 <= address <= 9999:
-            return {"scope": exact.group(1).casefold(), "tmcc_id": address}
+            return {
+                "scope": "train" if exact.group(1).casefold() == "train" else "engine",
+                "tmcc_id": address,
+            }
         if is_number_phrase(exact.group(2)):
             raise ValueError("Specify a complete engine/train TMCC ID between 1 and 9999.")
-    scope = "train" if target.casefold().startswith("train ") else "engine"
-    if scope == "train":
-        target = target[6:].strip()
-    return {"query": canonical_model_query(target), "scope": scope}
+    result = roster_target_query(target)
+    if not result["query"]:
+        raise ValueError("Specify an engine/train name or TMCC ID.")
+    return result
 
 
 def roster_search_request(command, *, allow_shorthand=False):
@@ -130,10 +141,8 @@ def roster_search_request(command, *, allow_shorthand=False):
     # ASR often writes numeric model plurals with a possessive apostrophe.
     # Keep this normalization in browse requests, never physical-control targets.
     query = re.sub(r"\b([\w-]*[0-9][\w-]*)['’]s\b", r"\1s", query, flags=re.IGNORECASE)
-    return {
-        "scope": "train" if noun.casefold() == "trains" else "engine",
-        "query": canonical_model_query(query.strip()),
-    }
+    result = roster_target_query(query, scope="train" if noun.casefold() == "trains" else "engine")
+    return result if result["query"] else None
 
 
 @dataclass(frozen=True)

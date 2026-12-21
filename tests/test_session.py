@@ -739,3 +739,80 @@ def test_layout_controls_commit_display_before_submission(command, scope, addres
             await session.close()
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "noun,scope",
+    [
+        ("engine", "engine"),
+        ("engines", "engine"),
+        ("Train", "train"),
+        ("trains", "train"),
+        ("Locomotive", "engine"),
+        ("locomotives", "engine"),
+    ],
+)
+@pytest.mark.parametrize("target", ["Biden {noun}", "{noun} Biden"])
+def test_selection_separates_equipment_words_from_roster_names(noun, scope, target):
+    assert selection_request("Select my " + target.format(noun=noun)) == {
+        "scope": scope,
+        "query": "Biden",
+    }
+
+
+@pytest.mark.parametrize("noun", ["engine", "train", "locomotive"])
+def test_selection_of_only_equipment_category_requires_a_target(noun):
+    with pytest.raises(ValueError, match="name or TMCC ID"):
+        selection_request("Select my " + noun)
+
+
+@pytest.mark.parametrize(
+    "scope,noun",
+    [
+        ("engine", "engine"),
+        ("engine", "engines"),
+        ("train", "train"),
+        ("train", "trains"),
+        ("engine", "locomotive"),
+        ("engine", "locomotives"),
+    ],
+)
+def test_missing_named_selection_opens_roster_without_equipment_words(scope, noun):
+    async def exercise():
+        search = AsyncMock()
+        async with Client(create_server(DemoBackend(), write=True, demo=True)) as client:
+            session = SessionController(
+                make_interpreter(client, approve=AsyncMock(return_value=True)),
+                selection=CommandContext("engine", 737),
+                request_selection=AsyncMock(side_effect=lambda target: target),
+                request_roster_search=search,
+            )
+            response = await session.submit("Select my Missing Railway " + noun)
+            assert response.error
+            search.assert_awaited_once_with(scope, "Missing Railway")
+            assert session.state.selection == CommandContext("engine", 737)
+            await session.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "noun,scope", [("engine", "engine"), ("locomotive", "engine"), ("train", "train")]
+)
+def test_category_normalization_preserves_explicit_numbered_selection(noun, scope):
+    assert selection_request("Select " + noun + " 737") == {"scope": scope, "tmcc_id": 737}
+
+
+@pytest.mark.parametrize("word", ["engineering", "trainmaster", "drivetrain"])
+def test_category_normalization_preserves_words_containing_category_names(word):
+    assert selection_request("Select my " + word + " engine") == {"scope": "engine", "query": word}
+
+
+@pytest.mark.parametrize(
+    "noun,scope", [("engines", "engine"), ("locomotives", "engine"), ("trains", "train")]
+)
+def test_roster_browse_also_separates_equipment_words(noun, scope):
+    assert roster_search_request("Show my " + noun + " Biden", allow_shorthand=True) == {
+        "scope": scope,
+        "query": "Biden",
+    }

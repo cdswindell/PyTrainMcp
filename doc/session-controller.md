@@ -177,3 +177,11 @@ such as “shut her down” remain valid. This guard applies with local fast con
 enabled or disabled and checks compound clauses before any control executes.
 It is not an acoustic confidence check and cannot repair or detect a different
 valid number produced by transcription.
+
+
+Named selection and roster searches remove equipment category words (`engine`,
+`train`, `locomotive`, and their plurals) from the search text. For example,
+“Select my Biden engine” searches for “Biden”; “Select my Pacific engines” searches
+for “Pacific”. Train category words retain train scope. Explicit numbered
+selections keep their TMCC ID semantics, and failed selections continue to block
+controls against an older target.
