@@ -453,6 +453,18 @@ class SessionController:
                 "",
                 text,
             )
+            if not navigation:
+                # Recover a show/joe homophone only for complete display requests.
+                # The voice adapter retains the original recognized transcript.
+                display = re.sub(
+                    r"^joe(?=\s+(?:me\s+)?(?:my|the)\s+)",
+                    "Show",
+                    text,
+                    count=1,
+                    flags=re.IGNORECASE,
+                )
+                if display != text and roster_search_request(display) is not None:
+                    text = display
         clarification = self._clarification
         self._clarification = None
         clarification_context = (

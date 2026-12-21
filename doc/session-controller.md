@@ -192,3 +192,20 @@ Named selection and roster searches remove equipment category words (`engine`,
 for “Pacific”. Train category words retain train scope. Explicit numbered
 selections keep their TMCC ID semantics, and failed selections continue to block
 controls against an older target.
+
+
+## Guarded voice display recovery
+
+For voice requests, a complete `Joe my <name> engines` (or train/locomotive)
+utterance can recover the show/joe homophone as `Show`. Negated, conditional,
+compound, multiline, and incomplete requests are not repaired. The GUI's Heard
+line retains the original transcript.
+
+If an engine display query ending in `switch` finds no candidates, the display
+lookup can try `switcher`. It requires matching live rows with switcher evidence
+in their reported name, engine type, or class. Existing literal matches take
+priority; unknown types are not inferred from model names. The usual unique
+selection or multiple-match roster flow then applies. This recovery belongs to
+display lookup; engine control resolution and physical switch commands retain
+their existing matching rules. Transport errors remain errors, never empty rosters
+or a reason to try a different identity.

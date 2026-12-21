@@ -492,6 +492,34 @@ class CommandInterpreter:
 
             try:
                 data = await lookup(query)
+                candidates = data.get("candidates", [])
+                if not isinstance(candidates, list):
+                    raise AIError("Invalid roster lookup response.")
+                shortened_class = re.fullmatch(r"(.+\S)\s+switch", query, re.IGNORECASE)
+                if scope == "engine" and not candidates and shortened_class:
+                    # Display-only recovery requires affirmative roster evidence.
+                    # An existing literal name always wins over this expansion.
+                    expanded = shortened_class.group(1) + " switcher"
+                    alternative = await lookup(expanded)
+                    rows = alternative.get("candidates", [])
+                    if not isinstance(rows, list):
+                        raise AIError("Invalid roster lookup response.")
+                    if rows and all(
+                        isinstance(row, dict)
+                        and row.get("scope") == "engine"
+                        and type(row.get("tmcc_id")) is int
+                        and 1 <= row["tmcc_id"] <= 9999
+                        and re.search(
+                            r"\bswitcher\b",
+                            " ".join(
+                                str(row.get(field) or "")
+                                for field in ("road_name", "engine_type", "engine_class")
+                            ),
+                            re.IGNORECASE,
+                        )
+                        for row in rows
+                    ):
+                        data, query = alternative, expanded
                 matched = data.get("matched_query")
                 filter_query = matched if isinstance(matched, str) and matched.strip() else query
                 if data.get("match_mode") == "plural_roster_search":
