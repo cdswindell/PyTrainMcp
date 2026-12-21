@@ -53,7 +53,7 @@ to a real layout, install native support in the same environment:
 
 ```bash
 # Install or upgrade native support when not using the source requirements:
-python -m pip install --upgrade 'pytrain-ogr>=2.17.14,<3'
+python -m pip install --upgrade 'pytrain-ogr-nogpio>=2.20.2,<4'
 ```
 
 Choose exactly one startup mode:

@@ -24,7 +24,7 @@ existing benchmark native binary is suitable for the source pilot on the tested
 Deck. A Flatpak release must build/package its own pinned native runtime.
 
 Install compatible PyCab-Qt and PyTrainMcp source builds, plus PyTrain/nogpio
-2.20.1 for roster vocabulary. Do not install a second standard PyTrain package
+2.20.2 for roster vocabulary. Do not install a second standard PyTrain package
 alongside nogpio. Launch PyCab with:
 
 ```bash
@@ -52,17 +52,16 @@ do not authorize HALT. `stop all engines` retains its speed-zero broadcast;
 
 ## Roster vocabulary and cloud interpretation
 
-`roster_vocabulary` defaults to true and calls
-`ComponentState.road_name_words()` with the default scope on each utterance.
-This uses the unique words from all five supported road-name scopes, not a second
-roster scanner or just selected/recent engines. It deduplicates case-insensitively,
-keeps tokens with letters (including model names), and omits duplicates already
-in the fixed hint. Added context is deterministically limited to 64 words and
-2048 total UTF-8 bytes; shortening is logged by counts, without roster text. This
-bounded pilot context avoids unbounded decoding prompts; it cannot include every
-word of an arbitrarily large roster. Set `roster_vocabulary: false` to compare
-with the tested fixed hint. Missing API support reports the 2.20.1 requirement.
-No retraining or model reload is needed when roster words change.
+`roster_vocabulary` defaults to true. The worker obtains unique words from
+`ComponentState.road_name_words()` across the five road-name scopes and prioritizes
+engine-name words using `ComponentState.road_name_words_count()`. Counts and words
+refresh without model reload or retraining. Matching is case-insensitive and words
+already present in the fixed hint are omitted. The complete hint fits the native
+223-token budget and 2048 UTF-8 bytes; higher-frequency words are tried first, with
+alphabetical ties. Unchanged vocabulary does not repeat shortening diagnostics.
+Detailed included/omitted words require debug logging. Older manually supplied
+runtimes retain a unique-word fallback, while normal installations require
+PyTrain/nogpio 2.20.2. Set `roster_vocabulary: false` for the fixed-only comparison.
 
 `cloud_env_file` is optional. Omit it for local-only interpretation. If present,
 the existing `read_voice_feature_config` helper requires a literal nonempty
@@ -107,7 +106,7 @@ separate roadmap feature requiring consent.
 PyCab's voice feature is absent by default and imports no MCP/audio service until
 an explicit local configuration is supplied. Pi layouts and standalone cloud
 voice behavior remain unchanged. The pilot's wheels/source are distinct from an
-installable Flatpak: release packaging must pin both packages and nogpio 2.20.1,
+installable Flatpak: release packaging must pin both packages and nogpio 2.20.2,
 provide Vulkan/Qt audio runtime libraries and microphone permissions, and validate
 real grip input, microphone operation and suspend/resume in the sandbox.
 

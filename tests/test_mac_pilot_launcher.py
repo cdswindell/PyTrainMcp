@@ -21,7 +21,7 @@ def pilot(tmp_path):
     files = {}
     for name in (
         "pycab_qt_nogpio-test.whl",
-        "pytrain_ogr_nogpio-2.20.1-py3-none-any.whl",
+        "pytrain_ogr_nogpio-2.20.2-py3-none-any.whl",
         "pytrain_mcp-0.1.0-py3-none-any.whl",
     ):
         path = root / "wheels" / name

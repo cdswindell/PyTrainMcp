@@ -22,7 +22,7 @@ def test_version_exits_before_credentials_audio_or_layout_startup(
     monkeypatch, capsys, flag, entry, program
 ):
     monkeypatch.setattr(version, "get_display_version", lambda: "0.9.0")
-    monkeypatch.setattr(version, "get_pytrain_version", lambda: "v2.20.1")
+    monkeypatch.setattr(version, "get_pytrain_version", lambda: "v2.20.2")
     startup = AsyncMock(side_effect=AssertionError("Version must not start a session"))
     load_env = Mock(side_effect=AssertionError("Version must not load credentials"))
     monkeypatch.setattr(server, "_serve", startup)
@@ -33,7 +33,7 @@ def test_version_exits_before_credentials_audio_or_layout_startup(
         entry([flag])
     assert stopped.value.code == 0
     captured = capsys.readouterr()
-    assert captured.out == f"{program} 0.9.0 (PyTrain v2.20.1)\n"
+    assert captured.out == f"{program} 0.9.0 (PyTrain v2.20.2)\n"
     assert captured.err == ""
     startup.assert_not_called()
     load_env.assert_not_called()
@@ -98,9 +98,9 @@ def test_installed_version_uses_imported_build_not_another_distribution(monkeypa
 
 def test_pytrain_version_comes_from_imported_runtime_and_missing_dependency_is_clear(monkeypatch):
     monkeypatch.setattr(
-        version, "import_module", lambda _: SimpleNamespace(get_version=lambda: "v2.20.1+")
+        version, "import_module", lambda _: SimpleNamespace(get_version=lambda: "v2.20.2+")
     )
-    assert version.get_pytrain_version() == "v2.20.1+"
+    assert version.get_pytrain_version() == "v2.20.2+"
     missing = Mock(side_effect=ModuleNotFoundError("Not installed", name="pytrain"))
     monkeypatch.setattr(version, "import_module", missing)
     assert version.get_pytrain_version() == "not installed"

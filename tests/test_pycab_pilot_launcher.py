@@ -24,7 +24,7 @@ def test_launcher_keeps_install_local_and_passes_explicit_env_file(tmp_path, ver
     names = [
         f"pytrain_mcp-{version}-py3-none-any.whl",
         "pycab_qt_nogpio-test.whl",
-        "pytrain_ogr_nogpio-2.20.1-py3-none-any.whl",
+        "pytrain_ogr_nogpio-2.20.2-py3-none-any.whl",
     ]
     files = {}
     for name in names:

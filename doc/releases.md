@@ -6,7 +6,7 @@ model weights, recordings or real `.env` files. PyCab's Mac application and Deck
 Flatpak must pin the tested library version and provision their own platform
 runtime. PyTrain remains optional here so a no-GPIO PyCab installation does not
 accidentally install a second PyTrain distribution. The optional `native` extra
-and source `requirements.txt` select `pytrain-ogr-nogpio>=2.20.1,<4`, matching Mac
+and source `requirements.txt` select `pytrain-ogr-nogpio>=2.20.2,<4`, matching Mac
 and Deck clients. A host already using standard `pytrain-ogr` should install the
 MCP base package (plus any needed cloud extras) without the `native` extra; the
 two distributions provide the same `pytrain` module and must not be combined.
@@ -32,7 +32,7 @@ See [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/using-a-p
 
 Use Actions / Python package release / Run workflow to validate the current
 commit. Manual dispatch cannot publish. It runs full tests with native and OpenAI
-contracts enabled on Python 3.11–3.14 using `pytrain-ogr-nogpio==2.20.1`, runs Ruff,
+contracts enabled on Python 3.11–3.14 using `pytrain-ogr-nogpio==2.20.2`, runs Ruff,
 builds a source archive and a wheel,
 checks them with Twine and the artifact verifier, installs the wheel into a fresh
 virtual environment, and smoke-tests the public API and all three terminal entry

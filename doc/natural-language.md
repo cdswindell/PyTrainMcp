@@ -260,7 +260,7 @@ tracked, and speed zero is not interpreted as shutdown.
 
 ```bash
 # Source requirements include PyTrain; to install/upgrade it separately:
-python -m pip install --upgrade 'pytrain-ogr>=2.17.14,<3'
+python -m pip install --upgrade 'pytrain-ogr-nogpio>=2.20.2,<4'
 python cli/pytrain-chat.py -client --trace
 python cli/pytrain-chat.py -server YOUR_PYTRAIN_SERVER --trace
 ```

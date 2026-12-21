@@ -33,7 +33,7 @@ fi
 cab_wheel="$(.venv/bin/python -c 'import json; print(json.load(open("pilot-build.json"))["pycab_wheel"])')"
 .venv/bin/python -m pip install --disable-pip-version-check --index-url https://pypi.org/simple \
     -c pilot-constraints.txt "pytrain-mcp[openai,local-voice]==0.9.3" \
-    "${cab_wheel}[voice]" wheels/pytrain_ogr_nogpio-2.20.1-*.whl
+    "${cab_wheel}[voice]" wheels/pytrain_ogr_nogpio-2.20.2-*.whl
 # Refresh private GUI builds even when a development version is reused.
 .venv/bin/python -m pip install --disable-pip-version-check --force-reinstall --no-deps \
     "$cab_wheel"

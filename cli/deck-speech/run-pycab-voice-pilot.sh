@@ -60,7 +60,7 @@ mcp_wheel="${mcp_wheels[0]}"
 # Resolve runtime dependencies once, using only the no-GPIO PyTrain distribution.
 .venv/bin/python -m pip install --disable-pip-version-check -c pilot-constraints.txt \
     "${mcp_wheel}[openai]" \
-    "$cab_wheel" wheels/pytrain_ogr_nogpio-2.20.1-*.whl
+    "$cab_wheel" wheels/pytrain_ogr_nogpio-2.20.2-*.whl
 # Refresh the supplied code even when a private build reuses a version.
 .venv/bin/python -m pip install --disable-pip-version-check --force-reinstall --no-deps \
     "$mcp_wheel" "$cab_wheel"

@@ -113,7 +113,8 @@ is deferred; this roadmap entry enables no collection or recording retention.
 ## Local voice pilot update
 
 The runtime roster-vocabulary option is now included in the warm-worker pilot,
-using `ComponentState.road_name_words()` from PyTrain/pytrain-ogr-nogpio 2.20.1.
+using `ComponentState.road_name_words()` and engine-word frequencies from
+`ComponentState.road_name_words_count()` in PyTrain/pytrain-ogr-nogpio 2.20.2.
 This supersedes the earlier deferral of that implementation. All five scopes
 are queried and words deduplicated; bounded context and the fixed-only comparison
 option are documented in [local voice worker](local-voice-worker.md). Opt-in

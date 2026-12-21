@@ -44,7 +44,7 @@ load the checkout's `src` directory; no installation of PyTrainMcp,
 editable or otherwise, is needed. Use your existing virtual environment,
 preferably outside the checkout. `requirements.txt` installs only the
 dependencies, including OpenAI for the chat console and no-GPIO PyTrain
-(`pytrain-ogr-nogpio>=2.20.1,<4`) for live layouts. To upgrade an existing no-GPIO
+(`pytrain-ogr-nogpio>=2.20.2,<4`) for live layouts. To upgrade an existing no-GPIO
 environment, run `python -m pip install --upgrade -r requirements.txt`.
 Package installations keep native support in the optional `native` extra.
 If your environment already contains standard PyTrain or another variant, use
@@ -66,7 +66,7 @@ pytrain-voice --version
 ```
 
 For example, a tagged installation reports
-`pytrain-chat 0.9.0 (PyTrain v2.20.1)`. MCP uses the version of its imported build
+`pytrain-chat 0.9.0 (PyTrain v2.20.2)`. MCP uses the version of its imported build
 (or live Git checkout); PyTrain reports the version of the module actually loaded
 at runtime. A `+` marks a local/development build. If the optional PyTrain module
 is absent, the output says `PyTrain not installed`. Version requests exit before
@@ -89,7 +89,7 @@ The source requirements include PyTrain. To install or upgrade only the native
 dependency (no-GPIO PyTrain distribution), use:
 
 ```bash
-python -m pip install --upgrade 'pytrain-ogr-nogpio>=2.20.1,<4'
+python -m pip install --upgrade 'pytrain-ogr-nogpio>=2.20.2,<4'
 ```
 
 Select exactly one connection mode. For an existing running PyTrain server, use

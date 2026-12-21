@@ -192,7 +192,7 @@ class LocalWhisperTranscriber:
             else:
                 provider = unique_words
             if provider is None:
-                raise AIError("Roster vocabulary requires PyTrain/nogpio 2.20.1 or newer.")
+                raise AIError("Roster vocabulary requires PyTrain/nogpio 2.20.2 or newer.")
         supplied = provider()
         words = _word_counts(supplied)
         vocabulary = (self._base_hint, tuple(sorted(words.items())), self._prompt_tokenizer)

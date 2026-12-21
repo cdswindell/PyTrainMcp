@@ -113,9 +113,10 @@ later. `Recorder`/`VoiceInput` keep capture and text interpretation separate.
 Python sounddevice bundles PortAudio for pip installations on macOS/Windows;
 Linux may need a system PortAudio library (often `libportaudio2`). See the
 [sounddevice installation guide](https://python-sounddevice.readthedocs.io/en/latest/installation.html).
-The source `requirements-voice.txt` intentionally installs standard `pytrain-ogr`
-for this Mac setup. Deck packaging must choose one appropriate PyTrain build;
-do not layer the standard distribution onto an existing nogpio/Deck environment.
+For a PyCab Mac source install, combine its base requirements with its
+`requirements-voice.txt` add-on. Choose either standard PyTrain or the no-GPIO
+base, not both. MCP's own source requirements and `native` extra select
+`pytrain-ogr-nogpio>=2.20.2,<4`; Deck packaging uses that same distribution.
 Actual Deck microphone routing, hold-to-talk controls and packaging still need
 Deck testing. The [shared session controller](session-controller.md) and public
 PyCab selection bridge are available. The optional voice UI and Flatpak changes

@@ -106,7 +106,7 @@ def test_publish_requires_a_new_version_tag_and_uses_only_verified_artifacts():
     verify, build, publish = (workflow["jobs"][name] for name in ("verify", "build", "publish"))
     assert verify["strategy"]["matrix"]["python-version"] == ["3.11", "3.12", "3.13", "3.14"]
     assert any(
-        step.get("run") == 'python -m pip install ".[dev,openai]" "pytrain-ogr-nogpio==2.20.1"'
+        step.get("run") == 'python -m pip install ".[dev,openai]" "pytrain-ogr-nogpio==2.20.2"'
         for step in verify["steps"]
     )
     test_step = next(step for step in verify["steps"] if step.get("run") == "python -m pytest")

@@ -119,15 +119,15 @@ The inspected distribution is `PyCab-Flatpak/io.github.cdswindell.PyCab.yml`, wi
 app ID `io.github.cdswindell.PyCab`, a Freedesktop 26.08 runtime and bundled
 CPython 3.14.8. Its current lock pins PyCab/PyTrain nogpio 2.17.11. Packaging must
 first select compatible releases containing PyCab's public selection APIs and
-PyTrain features required by this repository (currently PyTrain 2.17.14 minimum).
+PyTrain features required by this repository (currently PyTrain 2.20.2 minimum).
 
 1. Build/pin `pytrain-mcp[voice]` and its complete dependency closure in the same
    application image. Resolve wheel/hash entries in `requirements-lock.txt` and
    release inputs; this build installs with `--no-deps`. Preserve `pip check`
    and existing Qt/QML smoke checks.
-2. Retain one `pytrain-ogr-nogpio` distribution. Do not install the `native`
-   extra or source `requirements-voice.txt`: those request standard `pytrain-ogr`,
-   which overlaps the host's native package.
+2. Retain one `pytrain-ogr-nogpio>=2.20.2,<4` distribution. MCP's `native`
+   extra and source `requirements.txt` request this same no-GPIO package. Do not
+   layer standard `pytrain-ogr` onto it; the distributions share one namespace.
 3. Bundle PortAudio and the Linux/Python-compatible audio dependencies. Add
    `--socket=pulseaudio` for microphone access; the inspected manifest already
    grants network access. See Flatpak's
