@@ -39,7 +39,7 @@ def speech_text(text):
     return text
 
 
-def roster_hint(base, words):
+def roster_hint(base, words, *, warn=True):
     """Use unique words from all road names; cap added context deterministically."""
     present = {word.casefold() for word in re.findall(r"[\w&/-]+", base)}
     unique = sorted(
@@ -60,7 +60,7 @@ def roster_hint(base, words):
             break
         hint += addition
         used += 1
-    if used < len(candidates):
+    if warn and used < len(candidates):
         log.warning(
             "Roster speech context shortened: %d of %d additional unique words.",
             used,
@@ -125,6 +125,7 @@ class LocalWhisperTranscriber:
         self._words_provider = words_provider
         self._base_hint = ""
         self.last_hint = ""
+        self._hint_vocabulary = None
         self.config = config
         self._closing = Event()
         self._folder = None
@@ -142,7 +143,18 @@ class LocalWhisperTranscriber:
             provider = getattr(ComponentState, "road_name_words", None)
             if provider is None:
                 raise AIError("Roster vocabulary requires PyTrain/nogpio 2.20.1 or newer.")
-        self.last_hint = roster_hint(self._base_hint, provider())
+        words = frozenset(
+            word.casefold().strip(".,;:!?")
+            for word in provider()
+            if isinstance(word, str)
+            and any(c.isalpha() for c in word)
+            and not any(c.isspace() or ord(c) < 32 for c in word)
+        )
+        vocabulary = (self._base_hint, words)
+        self.last_hint = roster_hint(
+            self._base_hint, words, warn=vocabulary != self._hint_vocabulary
+        )
+        self._hint_vocabulary = vocabulary
         return self.last_hint
 
     async def start(self):

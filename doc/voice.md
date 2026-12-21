@@ -552,3 +552,19 @@ forget the pending request. A side-only reply without a current request asks for
 a complete coupler command locally; it never asks the model to reconstruct an old
 action. Negated, conditional, compound and multiline incomplete requests cannot
 create a pending action or submit an otherwise valid prefix.
+
+
+Roster vocabulary truncation warnings appear once per unchanged vocabulary in each
+voice worker. They return when the normalized roster vocabulary changes, including
+changes to words beyond the hint limit. The 64-word and 2 KB limits are unchanged.
+Successful HTTPX request messages are hidden during normal logging and visible
+when the host enables debug logging. Failed HTTP requests and warnings remain
+visible. These logging settings do not change local transcription or cloud text
+interpretation behavior.
+
+The pinned whisper.cpp implementation budgets half of small.en's 448-token text
+context for prompt history. Its previous-text marker leaves at most 223 hint
+tokens; oversized hints retain the last tokens. Bytes and words are not token
+counts. Raising the roster word/byte limits alone can therefore discard railway
+vocabulary rather than make the entire roster available. A future expansion must
+pack against the model tokenizer's budget and preserve the base command vocabulary.

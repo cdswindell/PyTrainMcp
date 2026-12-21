@@ -160,3 +160,27 @@ def test_metal_requires_mac_without_starting_native_process(monkeypatch, tmp_pat
     )
     with pytest.raises(AIError, match="requires macOS"):
         asyncio.run(transcriber.start())
+
+
+def test_roster_warning_only_repeats_when_vocabulary_changes(tmp_path, caplog):
+    words = {f"engine{i}" for i in range(128)}
+    transcriber = LocalWhisperTranscriber(
+        LocalVoiceConfig(tmp_path, tmp_path, tmp_path), words_provider=lambda: words
+    )
+    first = transcriber._hint()
+    assert len(caplog.records) == 1
+    assert transcriber._hint() == first
+    words.add("ENGINE0")
+    assert transcriber._hint() == first
+    assert len(caplog.records) == 1
+    words.add("zznewword")  # A change beyond the included 64 words still matters.
+    assert transcriber._hint() == first
+    assert len(caplog.records) == 2
+    transcriber._hint()
+    assert len(caplog.records) == 2
+    words.clear()
+    transcriber._hint()
+    assert len(caplog.records) == 2
+    words.update(f"engine{i}" for i in range(128))
+    transcriber._hint()
+    assert len(caplog.records) == 3

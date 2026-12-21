@@ -48,6 +48,9 @@ def function_tool(tool: ToolSpec) -> dict[str, Any]:
 
 class OpenAIProvider:
     def __init__(self, *, model: str = DEFAULT_MODEL, timeout: float = 30.0, client=None):
+        from pytrain_mcp.http_logging import configure_http_logging
+
+        configure_http_logging()
         self.model = model
         self._timeout = timeout
         self._owns_client = client is None

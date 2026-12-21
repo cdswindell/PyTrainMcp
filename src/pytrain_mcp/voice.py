@@ -166,6 +166,9 @@ class SoundDeviceRecorder:
 
 class OpenAITranscriber:
     def __init__(self, *, model=DEFAULT_TRANSCRIPTION_MODEL, timeout=45.0, client=None):
+        from pytrain_mcp.http_logging import configure_http_logging
+
+        configure_http_logging()
         self.model = model
         self.timeout = timeout
         self.owns_client = client is None
