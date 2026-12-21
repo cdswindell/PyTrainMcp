@@ -23,26 +23,6 @@ from .services import MCPServices
 log = logging.getLogger(__name__)
 
 
-def voice_message(text):
-    """Keep transport feedback concise without asserting physical completion."""
-    text = re.sub(
-        r"\s*Physical (?:execution|startup|shutdown) (?:is not|isn['’]t) confirmed\.?",
-        "",
-        text,
-        flags=re.IGNORECASE,
-    )
-    return re.sub(
-        r"\b(queued|queuing|queueing)\b",
-        lambda match: (
-            ("Sent" if match[0][0].isupper() else "sent")
-            if match[0].casefold() == "queued"
-            else "Sending"
-        ),
-        text,
-        flags=re.IGNORECASE,
-    ).strip()
-
-
 def focus_request(text):
     """Recognize a complete pane navigation request without a layout command."""
     match = re.fullmatch(
@@ -439,7 +419,7 @@ class LocalVoiceWorker:
             if not self._present_lifecycle_receipt(response):
                 self.emit(
                     "message",
-                    message=voice_message(response.text or (result.text if result else "")),
+                    message=response.text or (result.text if result else ""),
                 )
         except asyncio.CancelledError:
             pass

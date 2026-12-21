@@ -179,7 +179,7 @@ def test_bad_later_target_or_schema_prevents_all_writes(text):
         "set switch 1 out then reverse it",
         "set yard lead straight",
         "throw switch 1",
-        "activate route westbound",
+        "activate route westbound if the engine is stopped",
         "open all couplers",
         "turn smoke high and low",
         "start Biden and ring the bell once and stop and reset",

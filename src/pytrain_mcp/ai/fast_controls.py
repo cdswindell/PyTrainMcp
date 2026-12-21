@@ -123,6 +123,7 @@ def _single_control(command: str, context: CommandContext | None, layout_referen
         tool, args, label, identity = intent
         plan = LocalControlSession(tool, args, label)
         plan.reference_identity = identity
+        plan.layout_query = args.pop("_query", None)
         return plan
     if intent := (sound_lighting_intent(text) or driving_intent(text) or auxiliary_intent(text)):
         tool, args, label, owner = intent
@@ -258,7 +259,11 @@ def local_control(command: str, context: CommandContext | None, *, layout_refere
         plans.append(plan)
         previous_layout = scope in ("switch", "route", "accessory")
         if previous_layout:
-            references[scope] = {"scope": scope, "tmcc_id": plan.args["tmcc_id"]}
+            references[scope] = {
+                "scope": scope,
+                "tmcc_id": plan.args.get("tmcc_id"),
+                "query": getattr(plan, "layout_query", None),
+            }
         else:
             virtual = CommandContext(scope, 1) if plan.resolution is not None else virtual
     needs_preflight = len(plans) > 1 or any(

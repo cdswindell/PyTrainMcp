@@ -46,7 +46,7 @@ def test_warm_once_and_no_speech_does_not_reach_session():
     session = SimpleNamespace(
         state=SimpleNamespace(generation=0),
         close=AsyncMock(),
-        submit=AsyncMock(return_value=SimpleNamespace(text="Bell queued.")),
+        submit=AsyncMock(return_value=SimpleNamespace(text="Bell sent.")),
         cancel=AsyncMock(),
     )
 
@@ -239,7 +239,7 @@ def test_cancelled_capture_reopens_worker_without_accepting_its_old_ticket():
     session = SimpleNamespace(
         state=SimpleNamespace(generation=0),
         close=AsyncMock(),
-        submit=AsyncMock(return_value=SimpleNamespace(text="Queued.")),
+        submit=AsyncMock(return_value=SimpleNamespace(text="Sent.")),
         cancel=AsyncMock(),
     )
 
@@ -394,7 +394,8 @@ def test_focus_requests_are_local_complete_utterances(phrase):
 
 
 def test_focus_does_not_capture_layout_switches_or_compounds():
-    from pytrain_mcp.pycab_voice import focus_request, voice_message
+    from pytrain_mcp.feedback import command_feedback
+    from pytrain_mcp.pycab_voice import focus_request
 
     for phrase in (
         "Throw switch 12 out",
@@ -402,4 +403,4 @@ def test_focus_does_not_capture_layout_switches_or_compounds():
         "Switch focus and start engine 88",
     ):
         assert focus_request(phrase) is None
-    assert voice_message("Bell queued. Physical execution is not confirmed.") == "Bell sent."
+    assert command_feedback("Bell queued. Physical execution is not confirmed.") == "Bell sent."

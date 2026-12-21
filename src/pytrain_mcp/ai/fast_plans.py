@@ -4,6 +4,7 @@ import json
 
 from ..backend import BackendError
 from ..catalog import resolve_command
+from ..identity import resolve_identity
 from .fast_layout import LAYOUT_TOOLS
 from .models import AIError, CommandContext, ModelTurn, ToolCall
 from .tool_policy import GLOBAL_TOOLS
@@ -40,6 +41,7 @@ class PreparedControls:
         self.plans = plans
         self.context = context
         self.layout_identities = {}
+        self.layout_names = {}
         self.index = 0
         self.pending = None
         self.writing = False
@@ -69,6 +71,30 @@ class PreparedControls:
             plan = self.plans[self.index]
             scope = plan_scope(plan)
             data = outputs[0].output
+            if self.pending == "list_routes":
+                rows = data.get("components")
+                if not isinstance(rows, list):
+                    raise AIError("No route roster was returned.")
+                routes = [
+                    {key: row.get(key) for key in ("scope", "tmcc_id", "road_name")}
+                    for row in rows
+                    if isinstance(row, dict)
+                    and row.get("scope") == "route"
+                    and type(row.get("tmcc_id")) is int
+                    and 1 <= row["tmcc_id"] <= 99
+                ]
+                resolved = resolve_identity(routes, query=plan.layout_query, scope="route")
+                row = resolved.get("selected")
+                if resolved.get("status") != "unique" or not isinstance(row, dict):
+                    ids = ", ".join(str(item["tmcc_id"]) for item in resolved["candidates"])
+                    raise AIError(
+                        "No unique route matched. Candidate TMCC IDs: "
+                        + (ids or "none")
+                        + ". Specify its ID or full name."
+                    )
+                plan.args["tmcc_id"] = row["tmcc_id"]
+                self.layout_names[(scope, row["tmcc_id"])] = row["road_name"]
+                data = {"component": row}
             if scope in ("engine", "train"):
                 row = data.get("selected")
                 if not isinstance(row, dict):
@@ -111,7 +137,11 @@ class PreparedControls:
                 key = (scope, plan.args["tmcc_id"])
                 identity = layout_identity(data, *key)
                 expected = getattr(plan, "reference_identity", None)
-                if expected is not None and identity != expected:
+                if (
+                    expected is not None
+                    and expected.get("tmcc_id") is not None
+                    and identity != {key: expected[key] for key in ("scope", "tmcc_id")}
+                ):
                     raise AIError("The remembered layout target changed. Specify its ID again.")
                 if key in self.layout_identities and self.layout_identities[key] != identity:
                     raise AIError("Switch/route identity changed during preflight.")
@@ -134,6 +164,9 @@ class PreparedControls:
                         "query": None,
                     }
                 name = "resolve_engine"
+            elif getattr(plan, "layout_query", None):
+                args = {}
+                name = "list_routes"
             else:
                 args = {"scope": scope, "tmcc_id": plan.args["tmcc_id"]}
                 name = "get_component_state"

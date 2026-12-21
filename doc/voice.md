@@ -665,3 +665,19 @@ controls, and it does not maintain an engine-model whitelist.
 New native installations require PyTrain/nogpio 2.20.2 or newer, which supplies
 `road_name_words_count()`. Older manually supplied runtimes can still use the
 unique-word fallback, but normal package/source requirements install the new API.
+
+
+Route controls accept “align” alongside fire/activate/set/run. For example,
+“align route 10” and “align the upper loop route” use the same route activation
+and GUI selection flow. Names are resolved only against live route records and
+require a unique match; no route-name list or guessed ID is used. Named targets
+are rechecked before and after authorization, including their original name.
+Numeric requests continue to require an existing exact-ID state record, regardless
+of whether that record reports known operating state. Compound requests preflight
+all targets and retain the existing duplicate-control and per-command limits.
+
+Successful command feedback is normalized centrally after validated submission,
+for every command family and for both local/model paths. Terminal and voice UIs
+say “sent” instead of “queued,” and omit routine physical-execution disclaimers.
+Read-only answers, transport receipt statuses, failures and command-echo status
+retain their meanings; presentation wording does not establish physical completion.

@@ -15,6 +15,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from ..feedback import command_feedback
 from ..identity import normalize_bt_id, resolve_identity
 from ..interfaces import CommandServices
 from .fast_alexa import alexa_read_session
@@ -132,6 +133,8 @@ For distinct bell dings use set_engine_bell(state="ding", rings=N), never
 value=N or timing.repeat. Legacy uses separate one-shot dings; TMCC/CAB-1 uses
 a three-second toggle pair assuming the bell starts off, not an exact ding count.
 Use the tool's count parameter rather than duplicate function calls.
+For routes, "align" means fire_route, not changing an engine direction.
+Resolve a named route uniquely from live route records before requesting its activation.
 Do not assume physical execution following submission.
 Describe submitted results as "sent" without appending physical-execution disclaimers.
 Never claim physical completion or success from submission alone. A simulated result
@@ -728,6 +731,12 @@ class CommandInterpreter:
                 if len(json.dumps(result.structured_content, allow_nan=False)) > 750000:
                     raise AIError("Switch/route identity result exceeded the response limit.")
                 identity = layout_identity(result.structured_content, scope, address)
+                expected_name = getattr(local_session, "layout_names", {}).get((scope, address))
+                if (
+                    expected_name is not None
+                    and result.structured_content["component"].get("road_name") != expected_name
+                ):
+                    raise AIError("The named route changed. Specify its name or ID again.")
                 events.append(ToolExecution(query, "completed", result.structured_content))
                 if expected is not None and identity != expected:
                     raise AIError("Layout identity changed; specify the target again.")
@@ -779,6 +788,10 @@ class CommandInterpreter:
                 event.status in ("submitted", "uncertain") for event in events
             ):
                 text += " Earlier submitted commands may still execute; check layout state."
+            if status == "completed" and any(
+                event.status in ("submitted", "simulated") for event in events
+            ):
+                text = command_feedback(text)
             return InterpretationResult(
                 text,
                 status,

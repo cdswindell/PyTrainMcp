@@ -17,6 +17,7 @@ def layout_intent(text, references):
     tool = label = scope = None
     args = {}
     address = None
+    route_action = r"(?:fire|activate|set|run|align)"
     position = r"thru|through|straight|out|diverge|diverging"
     switch = re.fullmatch(
         rf"(?:(?:set|throw) )?(?:the )?(?:switch|turnout) #?([0-9]{{1,2}}) "
@@ -37,10 +38,26 @@ def layout_intent(text, references):
         state = "thru" if state in ("thru", "through", "straight") else "out"
         args["position"] = state
         label = "Switch " + state
-    elif route := re.fullmatch(r"(?:fire|activate|set|run) (?:the )?route #?([0-9]{1,2})", text):
+    elif route := re.fullmatch(rf"{route_action} (?:the )?route #?([0-9]{{1,2}})", text):
         tool, scope, address, label = "fire_route", "route", route.group(1), "Route activation"
-    elif re.fullmatch(r"(?:fire|activate|set|run) (?:(?:the|that|last) )?route(?: again)?", text):
+    elif re.fullmatch(rf"{route_action} (?:(?:the|that|last) )?route(?: again)?", text):
         tool, scope, label = "fire_route", "route", "Route activation"
+    elif named_route := re.fullmatch(
+        rf"{route_action} (?:(?:the|my) )?(?:route (.+)|(.+?) route)", text
+    ):
+        query = named_route[1] or named_route[2]
+        address = address_value(query)
+        tool, scope, label = "fire_route", "route", "Route alignment"
+        if address is not None:
+            if not 1 <= address <= 99:
+                raise AIError("Specify a complete route TMCC ID between 1 and 99.")
+        elif not any(char.isalpha() for char in query) or re.search(
+            r"\b(?:and|then|if|unless|except|not|never|but|or|before|after|until)\b|[;\r\n]",
+            query,
+        ):
+            return None
+        else:
+            args["_query"] = query
     else:
         channel_pattern = r"[12]|one|two"
         accessory = re.fullmatch(
@@ -76,12 +93,15 @@ def layout_intent(text, references):
         args["command"] = "aux" + channel + ("_" + state if state else "")
         label = "Accessory " + args["command"]
     identity = None
-    if address is None:
+    if address is None and "_query" not in args:
         remembered = references.get(scope)
         if remembered is None:
             raise AIError(f"No verified {scope} is remembered. Specify its TMCC ID.")
-        address = remembered["tmcc_id"]
+        address = remembered.get("tmcc_id")
+        if address is None and remembered.get("query"):
+            args["_query"] = remembered["query"]
         # A preceding clause can supply an ID; its identity is verified by preflight.
         identity = remembered
-    args["tmcc_id"] = int(address)
+    if address is not None:
+        args["tmcc_id"] = int(address)
     return tool, args, label, identity
