@@ -597,3 +597,19 @@ guard. Ordinary questions and unmatched shorthand retain the model path. Explici
 requests such as "show my Strasburg engines" can still show an empty roster if
 the transcript contains a misspelling; no fuzzy control target is inferred.
 The terminal retains its existing query behavior without a GUI roster host.
+
+
+Engine/train identity lookup first tries existing literal name matches. If none
+exist, it can match whole alphabetic name spans with equivalent spacing or
+hyphens (for example, "snowplow" and "Snow Plow"). This uses live roster names,
+not equipment aliases or fuzzy spelling. Digits and road numbers are not joined
+by this fallback. Multiple distinct identities remain ambiguous; explicit IDs
+still take priority. Plural fallback still offers roster choices without selecting
+one. GUI browsing receives the actual matched name spelling for its search box.
+
+
+Enable host debug logging (`-debug` in PyCab) to see additional roster words
+available, included and omitted. These lists are logged only when a hint is built
+for changed vocabulary; normal logging does not print the lists. The truncation
+warning labels additional word counts separately from the complete hint's Whisper
+token count. Diagnostics contain vocabulary text, not microphone recordings.

@@ -57,6 +57,7 @@ def roster_hint(base, words, *, warn=True, tokenizer=None):
         raise AIError("Base railway vocabulary exceeds Whisper's prompt token budget.")
     hint = base
     used = 0
+    included = []
     for word in candidates if tokenizer is not None else candidates[:64]:
         separator = ", " if tokenizer is None else " "
         addition = ("\nRoster vocabulary: " if used == 0 else separator) + word
@@ -66,7 +67,25 @@ def roster_hint(base, words, *, warn=True, tokenizer=None):
             continue
         hint += addition
         used += 1
-    if warn and used < len(candidates):
+        included.append(word)
+    if warn:
+        selected = set(included)
+        log.debug("Additional roster words available: %s", ", ".join(candidates))
+        log.debug("Additional roster words included: %s", ", ".join(included))
+        log.debug(
+            "Additional roster words omitted: %s",
+            ", ".join(word for word in candidates if word not in selected),
+        )
+    if warn and used < len(candidates) and tokenizer is not None:
+        log.warning(
+            "Roster speech hint shortened: %d of %d additional words included; "
+            "%d of %d Whisper tokens used by the complete hint.",
+            used,
+            len(candidates),
+            tokenizer.count(hint),
+            tokenizer.budget,
+        )
+    elif warn and used < len(candidates):
         log.warning(
             "Roster speech context shortened: %d of %d additional unique words.",
             used,
@@ -141,7 +160,9 @@ class LocalWhisperTranscriber:
 
     def _hint(self):
         if not self.config.roster_vocabulary:
-            self.last_hint = roster_hint(self._base_hint, (), tokenizer=self._prompt_tokenizer)
+            self.last_hint = roster_hint(
+                self._base_hint, (), warn=False, tokenizer=self._prompt_tokenizer
+            )
             return self.last_hint
         provider = self._words_provider
         if provider is None:

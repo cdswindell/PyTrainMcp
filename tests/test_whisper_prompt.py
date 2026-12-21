@@ -96,3 +96,21 @@ def test_worker_validates_base_even_when_roster_hints_are_disabled(tmp_path):
     worker._base_hint = "x" * 224
     with pytest.raises(AIError, match="Base railway vocabulary"):
         worker._hint()
+
+
+def test_hint_diagnostics_distinguish_words_and_tokens_and_list_omissions(tmp_path, caplog):
+    tokenizer = WhisperPromptTokenizer(model_file(tmp_path))
+    caplog.set_level("DEBUG", logger="pytrain_mcp.local_voice")
+    base = "x" * 190
+    hint = roster_hint(base, ["amtrak", "strasburg", "z" * 300], tokenizer=tokenizer)
+    messages = [record.getMessage() for record in caplog.records]
+    assert messages[0] == "Additional roster words available: amtrak, strasburg, " + "z" * 300
+    assert messages[1] == "Additional roster words included: amtrak"
+    assert messages[2] == "Additional roster words omitted: strasburg, " + "z" * 300
+    assert messages[3] == (
+        f"Roster speech hint shortened: 1 of 3 additional words included; "
+        f"{tokenizer.count(hint)} of 223 Whisper tokens used by the complete hint."
+    )
+    caplog.clear()
+    roster_hint(base, ["amtrak", "strasburg"], tokenizer=tokenizer, warn=False)
+    assert not caplog.records

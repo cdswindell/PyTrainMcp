@@ -76,6 +76,37 @@ def _matches_query(row: dict[str, Any], term: str) -> bool:
     )
 
 
+def _compound_name_match(row: dict[str, Any], query: str) -> str | None:
+    """Match whole alphabetic name spans with equivalent spaces/hyphens, never digits."""
+    words = re.findall(r"[^\W_]+", query)
+    if not words or not all(word.isalpha() for word in words):
+        return None
+    if re.sub(r"[^\W_]+|[\s-]+", "", query):
+        return None
+    target = "".join(words).casefold()
+    name = row.get("road_name")
+    if not isinstance(name, str):
+        return None
+    pieces = list(re.finditer(r"[^\W_]+", name))
+    for start in range(len(pieces)):
+        joined = ""
+        for end in range(start, len(pieces)):
+            piece = pieces[end]
+            if not piece.group().isalpha():
+                break
+            if (
+                end > start
+                and re.fullmatch(r"[\s-]+", name[pieces[end - 1].end() : piece.start()]) is None
+            ):
+                break
+            joined += piece.group().casefold()
+            if not target.startswith(joined):
+                break
+            if joined == target:
+                return name[pieces[start].start() : piece.end()]
+    return None
+
+
 def _conflicts(rows: list[dict[str, Any]]) -> bool:
     return any(
         len({normalized for row in rows if (normalized := _text(row.get(field), number=number))})
@@ -117,6 +148,11 @@ def resolve_identity(
         }
     term = _text(query)
     matches = [row for row in scoped if term and _matches_query(row, term)]
+    matched_query = None
+    if not matches and term:
+        spaced = [(row, _compound_name_match(row, term)) for row in scoped]
+        matches = [row for row, match in spaced if match is not None]
+        matched_query = next((match for _, match in spaced if match is not None), None)
     if (
         not matches
         and len(term) > 3
@@ -125,6 +161,13 @@ def resolve_identity(
     ):
         singular = term[:-1]
         alternatives = [row for row in scoped if _matches_query(row, singular)]
+        singular_query = " ".join(query.split())[:-1]
+        if not alternatives:
+            spaced = [(row, _compound_name_match(row, singular)) for row in scoped]
+            alternatives = [row for row, match in spaced if match is not None]
+            singular_query = next(
+                (match for _, match in spaced if match is not None), singular_query
+            )
         if alternatives:
             # The original plural did not resolve. Offer a roster search only,
             # never auto-select or promote a remembered startup from this fallback.
@@ -133,7 +176,7 @@ def resolve_identity(
                 "selected": None,
                 "candidates": alternatives,
                 "identity_groups": [],
-                "matched_query": " ".join(query.split())[:-1],
+                "matched_query": singular_query,
                 "match_mode": "plural_roster_search",
             }
     bt_ids = {bt for row in matches if (bt := normalize_bt_id(row.get("bt_id")))}
@@ -163,9 +206,12 @@ def resolve_identity(
             d4 = [row for row in members if row["tmcc_id"] > 99]
             if len(d4) == 1:
                 selected, status = d4[0], "correlated"
-    return {
+    result = {
         "status": status,
         "selected": selected,
         "candidates": candidates,
         "identity_groups": evidence,
     }
+    if matched_query is not None:
+        result.update(matched_query=matched_query, match_mode="compound_spacing")
+    return result
