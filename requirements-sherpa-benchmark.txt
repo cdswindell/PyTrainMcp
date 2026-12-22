@@ -1,0 +1,5 @@
+# Optional isolated experiment; do not install into the PyCab pilot environment.
+-e .
+sherpa-onnx==1.12.39
+huggingface-hub>=1,<2
+sentencepiece==0.2.1
