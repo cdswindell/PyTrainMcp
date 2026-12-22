@@ -151,3 +151,92 @@ acceptable. Target median post-release recognition under 250 ms and p95 under
 500 ms, but accuracy and avoiding wrong commands take precedence. A live
 push-to-talk experiment in PyCab would be a separate feature after the
 standalone comparison; leave Mac and existing Deck deployment unchanged.
+
+## Focused paired recognition study (2026-12-22)
+
+Dave reported four specific Whisper problems: "show my" heard as "Joe Mike",
+ten heard as "n", and Acela and Strasburg. The original private WAV files
+and reports were not available in the cloud workspace. Do not interpret the
+following synthetic smoke test as a result on Dave's voice or the Deck.
+
+The new comparator accepts the existing Vulkan reports and Sherpa reports
+with the exact same file names, SHA256 audio hashes, references, sample kinds
+and repeat IDs. It rejects mismatched inputs and writes a new private JSON:
+
+```sh
+python -m pytrain_mcp.speech_sherpa_compare \
+  --whisper /private/path/whisper.json \
+  --sherpa /private/path/sherpa.json \
+  --output /private/path/paired.json
+```
+
+It records every raw transcript and normalized match (case, punctuation,
+and zero through ten only), specific phrase-presence counts, paired wins
+and pure parser output (local control, roster search/activity and selection).
+It compares typed proposed arguments, preserving numeric slots and named
+queries (case-insensitive). It never invokes an interpreter, LLM, backend or
+layout. Unscorable references, e.g. bare "show my engines", are explicitly
+excluded from the parser-match denominator. Nonspeech hallucinations and
+control proposals are separately counted; these are not executed commands.
+A phrase can be present in the wrong slot and still fail parser scoring.
+
+### Synthetic diagnostic results
+
+16 single-pass clips, two FFmpeg Flite voices (slt, rms), eight phrases:
+
+- Show my Acela engines
+- Show my Strasburg engines
+- Show my engines
+- Set engine sixty to speed ten
+- Set engine sixty to speed one
+- Select engine ten
+- Select my Acela
+- Select my Strasburg
+
+Generate each clip with, for example:
+
+```sh
+ffmpeg -f lavfi -i 'flite=text=Show my Acela engines:voice=slt' \
+  -ar 16000 -ac 1 -c:a pcm_s16le slt-01.wav
+```
+
+Use version-1 benchmark manifest, with each phrase exactly as written above.
+Both recognizers ran on identical audio on a cloud Linux CPU. Whisper used
+whisper.cpp commit 96ec4d9823e9d0211944172da35f9f29134af990,
+unquantized small.en (SHA256
+c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d),
+four threads, beam 5, best-of 1, no fallback, no prompt, no GPU, no flash
+attention, CLI (not the Deck server). Sherpa used the pinned INT8 model,
+two threads, 40 ms frames, 300 ms tail unless otherwise specified.
+
+| Recognizer | Show my (6) | Ten (4) | Acela (4) | Strasburg (4) | normalized exact (16) | parser match (14) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Whisper CPU small.en | 6 | 4 | 0 | 1 | 5 | 6 |
+| Sherpa greedy | 3 | 2 | 0 | 0 | 1 | 0 |
+| Sherpa modified beam, no hints | 3 | 2 | 0 | 0 | 1 | 0 |
+| Sherpa beam, uppercase hints, score 1.5 | 3 | 2 | 0 | 1 | 2 | 1 |
+| Sherpa beam, uppercase hints, score 3, 600 ms tail | 4 | 2 | 0 | 3 | 4 | 3 |
+
+The hotwords were ACELA, STRASBURG and SHOW MY (one phrase per line).
+The model's BPE vocabulary is uppercase; an initial mixed/lowercase file
+did not improve the four phrase counts. For this model use uppercase
+hotwords. Both score and tail changed in the last row; the benefit cannot
+be attributed to either alone. Neither backend recognized Acela correctly.
+Whisper produced "acyla", "ASLU" and "MyAcelo"; Sherpa produced
+"A SALUTE", "SOLE", and (with hints) "ACEOLA". One RMS Strasburg clip
+was "stressberg" in Whisper and "STRASBURG" in Sherpa with uppercase
+hints at score 1.5. Sherpa often misheard "set" as "said" and dropped
+the number in "select engine ten". These results are a warning that
+streaming speed is not sufficient. Do not select this candidate for deployment.
+The 0–10 normalization also does not equate "sixty" to "60", so the
+normalized exact-score column is deliberately stricter than intent matching.
+
+Next run matched 300/600 ms tails and vocabulary scores independently,
+using no-hints controls and held-out silence/noise, and compare stronger
+streaming English models. Freeze the selected settings before evaluating
+Dave's recordings; no per-utterance hints or post-hoc corrections. Reuse
+the existing quiet and layout-noise WAV archives and matching Whisper JSON
+reports, not fresh re-recordings, to establish historical comparability.
+Run the paired benchmark on Deck, then replay the same corpus in the
+Android native integration. No changes to working Apple or production
+recognition paths. No private WAVs or reports are committed.
