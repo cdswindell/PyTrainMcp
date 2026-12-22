@@ -18,7 +18,7 @@ from jsonschema import Draft202012Validator
 from ..feedback import command_feedback
 from ..identity import normalize_bt_id, resolve_identity
 from ..interfaces import CommandServices
-from ..roster_browsing import roster_filter_suggestion
+from ..roster_browsing import roster_filter_suggestion, roster_type_query
 from .fast_alexa import alexa_read_session
 from .fast_controls import (
     broadcast_shutdown_arguments,
@@ -493,7 +493,38 @@ class CommandInterpreter:
                     raise AIError("Could not look up the roster.")
                 return result.structured_content
 
+            async def read_rows():
+                tool = "list_trains" if scope == "train" else "list_engines"
+                if tool not in specs:
+                    return []
+                invocation = self._validate(ToolCall("host-roster-types", tool, "{}"), specs)
+                result = await asyncio.wait_for(
+                    self.services.call_tool(invocation.name, invocation.arguments),
+                    self.tool_timeout,
+                )
+                if result.is_error or not isinstance(result.structured_content, dict):
+                    raise AIError("Could not read the roster types.")
+                rows = result.structured_content.get("components")
+                if not isinstance(rows, list):
+                    raise AIError("Invalid roster types response.")
+                return [
+                    row
+                    for row in rows
+                    if isinstance(row, dict)
+                    and row.get("scope") == scope
+                    and type(row.get("tmcc_id")) is int
+                    and 1 <= row["tmcc_id"] <= 9999
+                ]
+
             try:
+                # Numeric model/name queries cannot be equipment categories.
+                # Preserve their existing single-lookup path.
+                scoped_rows = await read_rows() if not re.search(r"\d", query) else None
+                category = roster_type_query(query, scoped_rows or [])
+                if category is not None:
+                    # Category requests always open the roster, even for one row.
+                    # They must not become a physical-control identity or target.
+                    return RosterMatch(category)
                 data = await lookup(query)
                 candidates = data.get("candidates", [])
                 if not isinstance(candidates, list):
@@ -529,23 +560,7 @@ class CommandInterpreter:
                     # or feed a suggested spelling into physical-control resolution.
                     tool = "list_trains" if scope == "train" else "list_engines"
                     if tool in specs:
-                        invocation = self._validate(
-                            ToolCall("host-roster-names", tool, "{}"), specs
-                        )
-                        result = await asyncio.wait_for(
-                            self.services.call_tool(invocation.name, invocation.arguments),
-                            self.tool_timeout,
-                        )
-                        if result.is_error or not isinstance(result.structured_content, dict):
-                            raise AIError("Could not read the roster names.")
-                        rows = result.structured_content.get("components")
-                        if not isinstance(rows, list):
-                            raise AIError("Invalid roster names response.")
-                        scoped = [
-                            row
-                            for row in rows
-                            if isinstance(row, dict) and row.get("scope") == scope
-                        ]
+                        scoped = scoped_rows if scoped_rows is not None else await read_rows()
                         alternative = roster_filter_suggestion(
                             query, scoped, allow_spelling=allow_spelling
                         )

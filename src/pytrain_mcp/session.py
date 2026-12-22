@@ -116,7 +116,7 @@ def roster_search_request(command, *, allow_shorthand=False, allow_name_conjunct
     match = re.fullmatch(
         r"\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
         r"(?:show|list|find)\s+(?:me\s+)?(?:(?:all\s+)?(?:my|the)\s+|all\s+)?"
-        r"(.+?)\s+(engines?|locomotives?|trains?|equipment)[.!?]*\s*",
+        r"(.+?)\s+(engines?|locomotives?|trains?|cars?|equipment)[.!?]*\s*",
         command,
         re.IGNORECASE,
     )

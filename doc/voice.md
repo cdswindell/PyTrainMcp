@@ -721,3 +721,23 @@ such as “Joe Mike …,” only when the remaining words match the live roster.
 It offers a roster choice and retains the original Heard transcript. Typed
 chat is not rewritten. This is application recovery after transcription; it
 does not retrain Whisper or increase its 223-token prompt allowance.
+
+
+### Equipment-type roster browsing
+
+With a GUI roster host, category requests such as “show my diesels,” “show my
+diesel switchers,” “show my steam engines,” “show my steam locomotives,” “show my
+electric engines,” “show my passenger cars,” “show my freight cars,” and “show my
+crane cars” open the engine roster using its equipment-type search labels.
+“List my diesel trains” uses the train roster. Singular and regular plural forms
+are accepted. Categories come from the live roster's reported `engine_type`,
+including multiword and custom labels; road names do not establish a category.
+PyCab's displayed protocol-type aliases are respected (for example, Acela's
+electric category and freight/passenger labels).
+
+A category request opens the filtered roster even when only one entry matches.
+It neither selects an operating target nor changes the last control reference.
+Named “show” requests retain their existing one-match selection behavior. These
+display-only category rules do not widen physical-control resolution or infer a
+TMCC ID. Host filtering still follows the GUI's normal search behavior, and the
+terminal retains its model-backed read-only queries without a GUI roster host.

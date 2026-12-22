@@ -119,3 +119,39 @@ def roster_filter_suggestion(query, rows, *, allow_spelling=True):
     if len(filters) == 1:
         return next(iter(filters.values())), best > 0
     return None
+
+
+def roster_type_query(query, rows):
+    """Recognize display-only equipment categories from live type labels.
+
+    Car/engine nouns and regular plurals describe the category, not the road
+    name. Match whole words only; IDs and uncertain spellings remain untouched.
+    Return a plain filter supported by the host's engine-type search labels.
+    """
+
+    def terms(text):
+        words = re.findall(r"[^\W_]+", text.casefold())
+        return [
+            word[:-3] + "y"
+            if word.endswith("ies")
+            else word[:-1]
+            if len(word) > 3 and word.endswith("s") and not word.endswith("ss")
+            else word
+            for word in words
+        ]
+
+    nouns = {"engine", "locomotive", "train", "car", "equipment"}
+    wanted = [word for word in terms(query) if word not in nouns]
+    if not wanted or not all(word.isalpha() for word in wanted):
+        return None
+    for row in rows:
+        label = row.get("engine_type")
+        if not isinstance(label, str):
+            continue
+        # Mirror PyCab's protocol-type presentation aliases. Acela is a reported
+        # equipment type here, not a spelling substitution for an engine name.
+        label = "electric" if label.casefold() == "acela" else label
+        available = [word for word in terms(label) if word not in nouns | {"sound", "pullmor"}]
+        if any(available[i : i + len(wanted)] == wanted for i in range(len(available))):
+            return " ".join(wanted)
+    return None
