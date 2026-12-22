@@ -3,6 +3,7 @@
 from .ai.models import CommandContext, InterpretationResult, ToolInvocation
 from .application import create_command_session
 from .interfaces import (
+    ActivityRosterHost,
     CommandResult,
     CommandServices,
     ManagedTranscriber,
@@ -18,6 +19,7 @@ from .pycab_voice import LocalVoiceWorker as VoiceWorker
 from .session import SessionController, SessionEvent, SessionResponse, SessionState
 
 __all__ = [
+    "ActivityRosterHost",
     "CommandContext",
     "CommandResult",
     "CommandServices",

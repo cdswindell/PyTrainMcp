@@ -19,6 +19,7 @@ def create_command_session(
     request_selection: Callable[[CommandContext], Awaitable[CommandContext]] | None = None,
     request_layout_selection: Callable[[str, int], Awaitable[None]] | None = None,
     request_roster_search: Callable[[str, str], Awaitable[None]] | None = None,
+    request_roster_activity: Callable[[str, str], Awaitable[None]] | None = None,
     request_approval: Callable[[ToolInvocation], Awaitable[bool]] | None = None,
     is_current: Callable[[], bool] | None = None,
     on_event: Callable[[SessionEvent], None] | None = None,
@@ -62,6 +63,7 @@ def create_command_session(
         request_selection=request_selection,
         request_layout_selection=request_layout_selection,
         request_roster_search=request_roster_search,
+        request_roster_activity=request_roster_activity,
         on_event=on_event,
         follow_control_target=follow_control_target,
     )

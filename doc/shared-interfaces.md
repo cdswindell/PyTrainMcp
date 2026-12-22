@@ -106,3 +106,14 @@ increase/reduction policy, stale previews and injected worker services. Existing
 interpreter, selection, Mac/Deck voice and native backend suites remain regression
 coverage. Native binaries, models and UI packaging are separate from this Python
 library release; see [release instructions](releases.md).
+
+
+## Optional live roster activity
+
+`ActivityRosterHost.request_roster_activity(scope, activity)` returns a concurrent
+Future after opening an ENGINE/TRAIN roster with the live `active` or `moving`
+filter. It does not commit a selection or encode filter instructions in search
+text. The host owns reported-state filtering and ongoing membership updates.
+Pass the asynchronous adapter as `request_roster_activity` to
+`create_command_session` or `SessionController`. Unsupported hosts fail explicitly;
+ordinary text-roster search and selection contracts remain available unchanged.

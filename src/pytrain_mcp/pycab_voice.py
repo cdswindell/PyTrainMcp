@@ -304,6 +304,7 @@ class LocalVoiceWorker:
                         request_selection=select,
                         request_layout_selection=select_layout,
                         request_roster_search=bridge.request_roster_search,
+                        request_roster_activity=bridge.request_roster_activity,
                         request_approval=self._ask_approval,
                         is_current=self._valid,
                         follow_control_target=True,

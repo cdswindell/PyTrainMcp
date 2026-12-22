@@ -120,6 +120,21 @@ class PyCabSelectionBridge:
         except Exception:
             raise AIError("PyCab could not open the requested roster search.") from None
 
+    async def request_roster_activity(self, scope, activity):
+        if self._closed or self._controller is None:
+            raise AIError("PyCab roster activity filtering is unavailable.")
+        if scope not in {"engine", "train"} or activity not in {"active", "moving"}:
+            raise AIError("Invalid roster activity filter.")
+        request = getattr(self.monitor, "request_roster_activity", None)
+        if not callable(request):
+            raise AIError("This PyCab build does not support activity-filtered rosters.")
+        try:
+            await asyncio.wrap_future(request(scope.upper(), activity))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            raise AIError("PyCab could not open the activity-filtered roster.") from None
+
     async def request_layout_selection(self, scope, address):
         if self._closed or self._controller is None or self._pending is not None:
             raise AIError("PyCab layout selection is unavailable.")

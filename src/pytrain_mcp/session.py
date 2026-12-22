@@ -111,6 +111,30 @@ def selection_request(command):
     return result
 
 
+def roster_activity_request(command):
+    """Parse whole read-only activity filters without consuming command prefixes."""
+    prefix = (
+        r"\s*(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
+        r"(?:show|list|find)\s+(?:me\s+)?(?:(?:all\s+)?(?:my|the)\s+|all\s+)?"
+    )
+    nouns = r"engines?|locomotives?|trains?"
+    activity = r"active|moving|at\s+speed"
+    match = re.fullmatch(
+        prefix + rf"(?:(?P<activity>{activity})\s+(?P<scope>{nouns})|"
+        rf"(?P<scope_after>{nouns})\s+(?:that\s+are\s+)?(?P<activity_after>{activity}))[.!?]*\s*",
+        command,
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    noun = (match["scope"] or match["scope_after"]).casefold()
+    mode = (match["activity"] or match["activity_after"]).casefold()
+    return {
+        "scope": "train" if noun.startswith("train") else "engine",
+        "activity": "active" if mode == "active" else "moving",
+    }
+
+
 def roster_search_request(command, *, allow_shorthand=False, allow_name_conjunction=False):
     """Parse named engine/train display requests without assuming a match count."""
     match = re.fullmatch(
@@ -213,6 +237,7 @@ class SessionController:
         request_selection: Callable[[CommandContext], Awaitable[CommandContext]] | None = None,
         request_layout_selection: Callable[[str, int], Awaitable[None]] | None = None,
         request_roster_search: Callable[[str, str], Awaitable[None]] | None = None,
+        request_roster_activity: Callable[[str, str], Awaitable[None]] | None = None,
         on_event: Callable[[SessionEvent], None] | None = None,
         follow_control_target: bool = False,
     ):
@@ -228,6 +253,7 @@ class SessionController:
         self._request_layout_selection = request_layout_selection
         self._request_selection = request_selection
         self._request_roster_search = request_roster_search
+        self._request_roster_activity = request_roster_activity
         self._on_event = on_event
         self._follow_control_target = follow_control_target
         self._original_approve = None
@@ -527,6 +553,25 @@ class SessionController:
             return SessionResponse("quit")
         if navigation and text == "/help":
             return SessionResponse("help", SESSION_HELP)
+        activity = roster_activity_request(command)
+        if activity is not None and self._request_roster_activity is not None:
+            try:
+                await self._request_roster_activity(activity["scope"], activity["activity"])
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                return SessionResponse(
+                    "error",
+                    "Could not open the activity-filtered roster. Selection did not change.",
+                    True,
+                )
+            return SessionResponse(
+                "roster", f"Showing {activity['activity']} {activity['scope']}s in the roster."
+            )
+        if activity is not None and self._request_roster_search is not None:
+            return SessionResponse(
+                "error", "This host does not support activity-filtered rosters.", True
+            )
         browse_match = None
         prefix_recovered = False
         browse = roster_search_request(command)

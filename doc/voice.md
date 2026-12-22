@@ -741,3 +741,21 @@ Named “show” requests retain their existing one-match selection behavior. Th
 display-only category rules do not widen physical-control resolution or infer a
 TMCC ID. Host filtering still follows the GUI's normal search behavior, and the
 terminal retains its model-backed read-only queries without a GUI roster host.
+
+
+### Active and moving rosters
+
+Updated PyCab hosts support “show active engines,” “show my active engines,”
+“list active engines,” “show moving engines,” “show at speed engines,” and
+“show engines at speed.” Replace engines with trains or locomotives as applicable.
+The complete request opens a live host filter rather than searching engine names.
+Active means reported as started or moving. Moving/at speed requires reported
+speed steps above zero; it is not a measurement of physical motion. Requested
+or target speed alone does not qualify a stationary engine as moving.
+
+These commands never select an engine, change the last control reference, or
+send layout controls. Empty rosters show “No active engines” or “No moving
+engines,” with corresponding train wording. Clearing the activity filter returns
+to the ordinary roster. An older GUI without the optional activity interface
+reports that the feature is unavailable, rather than searching for an engine
+named Active or silently claiming to have changed the GUI.

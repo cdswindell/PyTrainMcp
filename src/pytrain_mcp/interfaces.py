@@ -51,6 +51,14 @@ class RosterSearchHost(SelectionHost, Protocol):
     def request_roster_search(self, scope: str, query: str) -> Future[None]: ...
 
 
+class ActivityRosterHost(SelectionHost, Protocol):
+    """Optional live roster filter; independent of text search and target selection."""
+
+    def request_roster_activity(
+        self, scope: str, activity: Literal["active", "moving"]
+    ) -> Future[None]: ...
+
+
 class VoiceEvent(TypedDict, total=False):
     kind: Literal["state", "message", "transcript", "error", "approval", "command_status", "focus"]
     message: str
