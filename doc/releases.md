@@ -102,6 +102,20 @@ build. Its end users install the application normally; they do not need pip or a
 PyPI account. Android packaging and implementation remain deferred.
 
 
+## Hugging Face Hub 2 compatibility
+
+The optional `local-voice` extra accepts `huggingface-hub>=1,<3`, including the
+validated 1.33.0 and 2.8.0 releases. Hub 2 uses HTTPX2 internally; the shared
+model downloader uses the public `snapshot_download` API and does not install
+custom HTTP clients or depend on transport-specific exception types. Pinned
+revisions, selective repair, hash verification, and network-free verified cache
+hits remain in place. This dependency update does not change the local speech
+model or transcription backend.
+
+PyCab must pin a release containing this dependency update before upgrading its
+voice environment to Hub 2. An older `pytrain-mcp[local-voice]` release requiring
+Hub `<2` cannot resolve alongside Hub 2.
+
 ## OpenAI SDK 3 compatibility
 
 OpenAI extras require `openai>=3.74.1,<4` ([SDK release](https://pypi.org/project/openai/3.74.1/)).

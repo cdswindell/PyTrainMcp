@@ -3,8 +3,11 @@
 import hashlib
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
+# Test dependencies are declared in the dev extra and requirements-dev.txt.
+# noinspection PyPackageRequirements
 import pytest
 
 from pytrain_mcp.speech_models import ModelCacheError, ModelSpec, ensure_model, invalid_files
@@ -25,6 +28,8 @@ def cache(tmp_path):
 
 def test_valid_cache_needs_no_hub_import_or_network(cache, monkeypatch):
     folder, spec, _ = cache
+    # The exact SDK module name is required to block its lazy import.
+    # noinspection SpellCheckingInspection
     monkeypatch.setitem(sys.modules, "huggingface_hub", None)
     assert ensure_model(spec, folder) is False
     fetch = Mock(side_effect=AssertionError("No network for a verified model"))
@@ -48,6 +53,33 @@ def test_only_missing_or_corrupt_files_are_downloaded(cache):
     assert ensure_model(spec, folder, fetch=fetch) is True
     assert not invalid_files(spec, folder)
     assert (folder / "model.bin").stat().st_mtime_ns == original_weights
+
+
+def test_default_hub_downloader_repairs_missing_file_with_pinned_snapshot(cache, monkeypatch):
+    folder, spec, values = cache
+    (folder / "config.json").unlink()
+
+    def fetch(*, repo_id, revision, local_dir, token, allow_patterns, force_download):
+        assert repo_id == spec.repo and revision == spec.revision
+        assert local_dir == folder
+        assert token is False and force_download is True
+        assert allow_patterns == ["config.json"]
+        (local_dir / "config.json").write_bytes(values["config.json"])
+
+    download = Mock(side_effect=fetch)
+    # The exact SDK module name is required to intercept its lazy import.
+    # noinspection SpellCheckingInspection
+    monkeypatch.setitem(sys.modules, "huggingface_hub", SimpleNamespace(snapshot_download=download))
+    assert ensure_model(spec, folder) is True
+    download.assert_called_once_with(
+        repo_id=spec.repo,
+        revision=spec.revision,
+        local_dir=folder,
+        token=False,
+        allow_patterns=["config.json"],
+        force_download=True,
+    )
+    assert not invalid_files(spec, folder)
 
 
 def test_changed_pinned_content_refreshes_only_changed_file(cache):
