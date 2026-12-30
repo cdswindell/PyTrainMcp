@@ -21,25 +21,25 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Application Frameworks",
 ]
 dependencies = [
-    "python-dotenv>=1,<2",
-    "mcp>=2.3,<3",
-    "anyio>=4.9,<5",
+    "python-dotenv>=1.2.5,<2",
+    "mcp>=2.4.1,<3",
+    "anyio>=4.17.0,<5",
     "jsonschema>=4.20,<5",
 ]
 
 [project.optional-dependencies]
-openai = ["openai>=3.74.1,<4", "python-dotenv>=1,<2"]
+openai = ["openai>=3.76.1,<4", "python-dotenv>=1.2.5,<2"]
 local-voice = ["huggingface-hub>=1,<3"]
 native = ["pytrain-ogr-nogpio>=2.20.2,<4"]
-voice = ["openai>=3.74.1,<4", "python-dotenv>=1,<2", "sounddevice>=0.5,<1"]
+voice = ["openai>=3.76.1,<4", "python-dotenv>=1.2.5,<2", "sounddevice>=0.5,<1"]
 dev = [
-    "httpx2>=2.18,<3",
-    "python-dotenv>=1,<2",
+    "httpx2>=2.18.4,<3",
+    "python-dotenv>=1.2.5,<2",
     "build>=1",
     "packaging>=24",
     "pytest>=8,<10",
     "ruff>=0.11,<1",
-    "tox>=4,<5",
+    "tox>=4.71.1,<5",
     "pyyaml>=6,<7",
     "setuptools-scm>=8,<11",
 ]

@@ -1,9 +1,9 @@
 # Dependencies for running the source checkout, including pytrain-chat.
 # Keep these in sync with the core dependencies and openai/native extras in pyproject.toml.
 # Install only one PyTrain distribution; this file uses pytrain-ogr-nogpio.
-mcp>=2.3,<3
-anyio>=4.9,<5
+mcp>=2.4.1,<3
+anyio>=4.17.0,<5
 jsonschema>=4.20,<5
-openai>=3.74.1,<4
-python-dotenv>=1,<2
+openai>=3.76.1,<4
+python-dotenv>=1.2.5,<2
 pytrain-ogr-nogpio>=2.20.2,<4
